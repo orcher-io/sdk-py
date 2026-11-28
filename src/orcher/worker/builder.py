@@ -107,6 +107,7 @@ class WorkerBuilder:
         # Actor configuration
         self._actor_poller_count: int = 4
         self._max_concurrent_actor_operations: int = 100
+        self._max_sessions: int = 10
 
         # Executor for sync tasks (CPU-bound or blocking I/O)
         self._task_executor: Executor | None = None
@@ -271,6 +272,22 @@ class WorkerBuilder:
             Builder instance for chaining
         """
         self._max_concurrent_actor_operations = max_count
+        return self
+
+    def max_sessions(self, max_count: int) -> WorkerBuilder:
+        """Set how many sessions the worker hosts at once (default: 10).
+
+        Each open session holds a slot until the workflow completes it, it
+        passes its execution timeout, or the worker stops. A session creation
+        that finds no free slot waits until its creation timeout, then fails.
+
+        Args:
+            max_count: Maximum concurrent sessions
+
+        Returns:
+            Builder instance for chaining
+        """
+        self._max_sessions = max_count
         return self
 
     def shutdown_grace_time(self, timeout: timedelta | int) -> WorkerBuilder:
@@ -677,6 +694,7 @@ class WorkerBuilder:
             "force_shutdown_timeout_ms": self._force_shutdown_timeout_ms,
             "actor_poller_count": self._actor_poller_count,
             "max_concurrent_actor_operations": self._max_concurrent_actor_operations,
+            "max_sessions": self._max_sessions,
         }
 
         if self._identity:
