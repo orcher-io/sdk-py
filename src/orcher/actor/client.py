@@ -16,6 +16,18 @@ logger = logging.getLogger(__name__)
 # Sends not finished yet, held so they are not garbage-collected mid-way.
 _sends_in_flight: set[asyncio.Future[Any]] = set()
 
+
+class _NoInput:
+    """The input of an operation invoked without one."""
+
+    def __repr__(self) -> str:
+        return "NO_INPUT"
+
+
+# An operation invoked without input is sent no payload, so the worker calls it
+# with no argument; ``None`` is sent as JSON null, an argument of its own.
+NO_INPUT: Any = _NoInput()
+
 __all__ = ["ActorInvocationClient"]
 
 
@@ -24,14 +36,14 @@ class ActorInvocationClient:
 
     Sends operation requests to an actor through anything that invokes
     actor operations, normally a connected :class:`~orcher.Client`, and
-    receives their results.
+    receives their results. Get one from :meth:`orcher.Client.actor`.
 
     Example::
 
         async with Client(ClientConfig(server_url="http://localhost:50051")) as orcher:
-            client = ActorInvocationClient(orcher, "ShoppingCart", "user-123")
-        items = await client.invoke("get_items")
-        await client.invoke("add_item", {"name": "Widget", "price": 9.99})
+            cart = orcher.actor("ShoppingCart", "user-123")
+            items = await cart.invoke("get_items")
+            await cart.invoke("add_item", {"name": "Widget", "price": 9.99})
     """
 
     def __init__(
@@ -55,7 +67,7 @@ class ActorInvocationClient:
     async def invoke(
         self,
         operation: str,
-        input_data: Any = None,
+        input_data: Any = NO_INPUT,
         *,
         timeout_ms: int | None = None,
     ) -> Any:
@@ -63,7 +75,10 @@ class ActorInvocationClient:
 
         Args:
             operation: Operation name to invoke.
-            input_data: Input data (will be JSON-serialized).
+            input_data: The operation's argument, JSON-serialized. A dict is
+                spread as keyword arguments; anything else is passed as one
+                argument. Left out, the operation is called with no argument;
+                ``None`` is passed as an argument of ``None``.
             timeout_ms: Optional timeout in milliseconds.
 
         Returns:
@@ -71,7 +86,10 @@ class ActorInvocationClient:
             invokes actor operations is attached; that case is logged as a
             warning.
         """
-        payload = json.dumps(input_data).encode("utf-8") if input_data is not None else b"null"
+        # No payload when there is no input, as the TypeScript SDK sends: the
+        # worker then calls the operation with no argument. JSON null would
+        # arrive as a positional None.
+        payload = b"" if input_data is NO_INPUT else json.dumps(input_data).encode("utf-8")
 
         if self._bridge is not None and hasattr(self._bridge, "invoke_actor_operation"):
             result_bytes = await self._bridge.invoke_actor_operation(
@@ -81,7 +99,8 @@ class ActorInvocationClient:
                 payload=payload,
                 timeout_ms=timeout_ms,
             )
-            if result_bytes is not None:
+            # An operation that returned nothing may answer with no bytes.
+            if result_bytes:
                 return json.loads(result_bytes)
             return None
 
@@ -95,7 +114,7 @@ class ActorInvocationClient:
     async def send(
         self,
         operation: str,
-        input_data: Any = None,
+        input_data: Any = NO_INPUT,
         *,
         timeout_ms: int | None = None,
     ) -> None:
@@ -106,7 +125,7 @@ class ActorInvocationClient:
 
         Args:
             operation: Operation name to invoke.
-            input_data: Input data (will be JSON-serialized).
+            input_data: The operation's argument, as for :meth:`invoke`.
             timeout_ms: Optional timeout in milliseconds.
         """
         # The operation is invoked as invoke() does, in a task of its own that

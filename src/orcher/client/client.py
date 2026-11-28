@@ -8,6 +8,7 @@ from typing import Any
 
 from orcher._internal.arguments import pack_arguments
 from orcher._proto import client_pb2 as pb
+from orcher.actor.client import ActorInvocationClient
 from orcher.client import _protocol
 from orcher.client.config import ClientConfig
 from orcher.client.workflow_handle import WorkflowHandle
@@ -162,6 +163,39 @@ class Client:
                 self._config.server_url,
                 str(e),
             ) from e
+
+    def actor(self, actor: str | type[Any], key: str) -> ActorInvocationClient:
+        """Get a client for one actor instance, to invoke its operations.
+
+        Args:
+            actor: The actor type: its registered name, or the class
+                decorated with ``@actor``, whose registered name is used.
+            key: Which instance of the actor.
+
+        Returns:
+            An :class:`~orcher.actor.ActorInvocationClient` whose ``invoke``
+            runs an operation and waits for its result, and whose ``send``
+            runs one without waiting.
+
+        Raises:
+            ValueError: If ``actor`` is a class not decorated with ``@actor``.
+
+        Example:
+            >>> cart = client.actor(ShoppingCart, "user-123")
+            >>> await cart.invoke("add_item", {"name": "book", "price": 10})
+            >>> total = await cart.invoke("get_total")
+        """
+        if isinstance(actor, str):
+            actor_name = actor
+        else:
+            metadata = getattr(actor, "__orcher_actor__", None)
+            if metadata is None:
+                raise ValueError(
+                    f"{actor.__name__} is not an actor: decorate it with @actor, "
+                    "or pass the actor's registered name"
+                )
+            actor_name = metadata.name
+        return ActorInvocationClient(self, actor_name, key)
 
     async def invoke_actor_operation(
         self,

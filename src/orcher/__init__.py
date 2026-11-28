@@ -27,7 +27,13 @@ from __future__ import annotations
 __version__ = "0.5.0"  # x-release-please-version
 
 # Actor types and client API
-from orcher.actor import ActorContext, ActorKey, OperationMode, SharedActorContext
+from orcher.actor import (
+    ActorContext,
+    ActorInvocationClient,
+    ActorKey,
+    OperationMode,
+    SharedActorContext,
+)
 from orcher.client import Client, ClientConfig, WorkflowHandle
 
 # Decorators and registry. The decorators are imported under a `_decorator` alias and
@@ -185,6 +191,7 @@ __all__ = [
     "ActorContext",
     "SharedActorContext",
     "ActorKey",
+    "ActorInvocationClient",
     "OperationMode",
     # Interceptors
     "Interceptor",
