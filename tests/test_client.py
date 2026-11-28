@@ -1,26 +1,39 @@
 """Tests for ORCHER Client API."""
 
+import os
+import uuid
+from urllib.parse import urlsplit
+
 import pytest
 
+# The engine the tests marked requires_engine start workflows on.
+SERVER_URL = os.environ.get("ORCHER_SERVER_URL", "http://localhost:50051")
 
-def _engine_reachable(host: str = "localhost", port: int = 50051) -> bool:
+
+def _engine_reachable(url: str = SERVER_URL) -> bool:
     """Return True when something is listening on the gRPC port.
 
-    Several tests below start real workflows against localhost. Without an
-    engine they fail with Unavailable, which is noise rather than a signal.
-    They are skipped instead, so a local run without an engine is still a
-    usable gate.
+    Several tests below start real workflows against ORCHER_SERVER_URL
+    (localhost:50051 unless set). Without an engine they fail with
+    Unavailable, which is noise rather than a signal. They are skipped
+    instead, so a local run without an engine is still a usable gate.
     """
     import socket
 
+    address = urlsplit(url)
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.25)
-        return sock.connect_ex((host, port)) == 0
+        return sock.connect_ex((address.hostname or "localhost", address.port or 50051)) == 0
+
+
+def _unique(prefix: str) -> str:
+    """A workflow id no earlier run has used, so a rerun is not refused."""
+    return f"{prefix}-{uuid.uuid4().hex[:8]}"
 
 
 requires_engine = pytest.mark.skipif(
     not _engine_reachable(),
-    reason="no engine listening on localhost:50051 (start the orchestrator to run this)",
+    reason=f"no engine listening at {SERVER_URL} (start the orchestrator to run this)",
 )
 
 
@@ -167,14 +180,15 @@ class TestClient:
         """Test starting a workflow."""
         from orcher.client import Client, ClientConfig
 
-        config = ClientConfig(server_url="http://localhost:50051")
+        config = ClientConfig(server_url=SERVER_URL)
+        workflow_id = _unique("test")
         async with Client(config) as client:
             handle = await client.start_workflow(
                 workflow_type="test-workflow",
-                workflow_id="test-123",
+                workflow_id=workflow_id,
                 task_queue="test-queue",
             )
-            assert handle.workflow_id == "test-123"
+            assert handle.workflow_id == workflow_id
             assert handle.run_id is not None
 
     @requires_engine
@@ -183,15 +197,16 @@ class TestClient:
         """Test starting a workflow with arguments."""
         from orcher.client import Client, ClientConfig
 
-        config = ClientConfig(server_url="http://localhost:50051")
+        config = ClientConfig(server_url=SERVER_URL)
+        workflow_id = _unique("greeting")
         async with Client(config) as client:
             handle = await client.start_workflow(
                 workflow_type="greeting-workflow",
-                workflow_id="greeting-1",
+                workflow_id=workflow_id,
                 task_queue="greetings",
                 args=("World", 42),
             )
-            assert handle.workflow_id == "greeting-1"
+            assert handle.workflow_id == workflow_id
 
     @pytest.mark.asyncio
     async def test_get_workflow(self) -> None:
@@ -243,17 +258,18 @@ class TestWorkflowHandle:
         """Test workflow handle properties."""
         from orcher.client import Client, ClientConfig
 
-        config = ClientConfig(server_url="http://localhost:50051")
+        config = ClientConfig(server_url=SERVER_URL)
+        workflow_id = _unique("test")
         async with Client(config) as client:
             handle = await client.start_workflow(
                 workflow_type="test-workflow",
-                workflow_id="test-123",
+                workflow_id=workflow_id,
                 task_queue="test-queue",
             )
 
-            assert handle.workflow_id == "test-123"
+            assert handle.workflow_id == workflow_id
             assert handle.run_id is not None
-            assert handle.execution.workflow_id == "test-123"
+            assert handle.execution.workflow_id == workflow_id
 
     @requires_engine
     @pytest.mark.asyncio
@@ -261,17 +277,18 @@ class TestWorkflowHandle:
         """Test workflow handle string representation."""
         from orcher.client import Client, ClientConfig
 
-        config = ClientConfig(server_url="http://localhost:50051")
+        config = ClientConfig(server_url=SERVER_URL)
+        workflow_id = _unique("test")
         async with Client(config) as client:
             handle = await client.start_workflow(
                 workflow_type="test-workflow",
-                workflow_id="test-123",
+                workflow_id=workflow_id,
                 task_queue="test-queue",
             )
 
             repr_str = repr(handle)
             assert "WorkflowHandle" in repr_str
-            assert "test-123" in repr_str
+            assert workflow_id in repr_str
 
     # result/status/send_event/query/cancel/terminate are round-trips against
     # a live engine, so they are not unit-tested here. The contract harness
