@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 
 from orcher.worker.builder import WorkerBuilder, _to_millis
+from orcher.worker.config import WorkerConfig
 
 
 def test_bare_int_is_milliseconds() -> None:
@@ -48,3 +49,15 @@ def test_builder_accepts_both_forms() -> None:
     assert builder._task_poll_interval_ms == 500
     assert builder._shutdown_grace_time_ms == 45_000
     assert builder._force_shutdown_timeout_ms == 90_000
+
+
+def test_binary_checksum_says_it_has_no_effect_and_names_version_id() -> None:
+    # Nothing sends the checksum to the engine; version_id is what binds an
+    # execution to its code, and the warning says to use it.
+    with pytest.warns(DeprecationWarning, match="binary_checksum.*version_id"):
+        WorkerBuilder().binary_checksum("abc123")
+
+
+def test_a_config_with_a_binary_checksum_says_it_has_no_effect() -> None:
+    with pytest.warns(DeprecationWarning, match="binary_checksum"):
+        WorkerConfig(server_url="http://localhost:50051", task_queue="q", binary_checksum="abc")

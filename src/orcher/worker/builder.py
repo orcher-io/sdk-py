@@ -321,7 +321,9 @@ class WorkerBuilder:
 
     def binary_checksum(self, checksum: str) -> WorkerBuilder:
         """
-        Set binary checksum.
+        Deprecated, and ignored: nothing sends the checksum to the engine,
+        which binds an execution to the code it started on by the worker's
+        ``version_id``. Use :meth:`version_id` instead.
 
         Args:
             checksum: Binary checksum
@@ -329,6 +331,7 @@ class WorkerBuilder:
         Returns:
             Builder instance for chaining
         """
+        warn_ignored("binary_checksum")
         self._binary_checksum = checksum
         return self
 

@@ -17,15 +17,28 @@ _IGNORED_DEFAULTS = {
     "workflow_poll_interval_ms": 100,
     "task_poll_interval_ms": 100,
     "force_shutdown_timeout_ms": 60000,
+    "binary_checksum": None,
+}
+
+_IGNORED_BECAUSE = (
+    "the worker host waits for work in long polls, and a stopping worker is "
+    "bounded by its shutdown grace"
+)
+
+# Why an option is ignored, for the options with a reason of their own.
+_IGNORED_REASONS = {
+    "binary_checksum": (
+        "nothing sends it to the engine, which binds an execution to the code "
+        "it started on by the worker's version_id; set version_id instead"
+    ),
 }
 
 
 def warn_ignored(option: str) -> None:
     """Warn that a worker option is deprecated and has no effect."""
+    reason = _IGNORED_REASONS.get(option, _IGNORED_BECAUSE)
     warnings.warn(
-        f"the worker option {option} is deprecated and has no effect: the worker host "
-        "waits for work in long polls, and a stopping worker is bounded by its "
-        "shutdown grace",
+        f"the worker option {option} is deprecated and has no effect: {reason}",
         DeprecationWarning,
         stacklevel=3,
     )
@@ -79,7 +92,8 @@ class WorkerConfig:
         version_id: Optional code release this worker runs. The server binds an
             execution to it on first claim, so replay stays on the code the
             execution started on. from_env reads it from {prefix}VERSION_ID.
-        binary_checksum: Optional binary checksum for versioning
+        binary_checksum: Deprecated and ignored: nothing sends it to the
+            engine. Use version_id to bind executions to a code release
         actor_poller_count: Number of actor polls kept open (default: 4)
         max_concurrent_actor_operations: Maximum concurrent actor operations (default: 100)
         organization_id: Optional organization ID, sent as the `X-Organization-Id` header
