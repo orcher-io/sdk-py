@@ -411,7 +411,11 @@ async def test_confirms_the_order() -> None:
 ```
 
 Mocks can also raise, return a sequence or compute their result, and the
-environment controls the clock.
+environment controls the clock. Child workflows run in the same environment,
+with the same mocks. A workflow started with `env.start_workflow` runs until it
+waits; the test then drives it with `env.send_event`, `env.query_workflow`,
+`env.update_workflow`, `env.cancel_workflow` and `env.advance_time`, which
+fires timers and the deadlines of timed event waits.
 
 </details>
 

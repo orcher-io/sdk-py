@@ -117,6 +117,8 @@ class ExecutionTrace:
     end_time: datetime | None = None
     error: Exception | None = None
     result: Any | None = None
+    restarts: int = 0
+    """How many times the workflow restarted fresh (``ctx.restart_fresh``)."""
 
     def get_state(self, key: str) -> Any:
         """Get state value by key."""

@@ -1197,10 +1197,11 @@ class WorkflowContext:
 
         Args:
             name: Name of the query.
-            handler: Function to handle the query. Can be sync or async.
+            handler: Function to handle the query, called with the workflow
+                context and then the query's arguments.
 
         Example:
-            >>> def get_status() -> str:
+            >>> def get_status(ctx) -> str:
             ...     return current_status
             >>> ctx.register_query_handler("get-status", get_status)
         """

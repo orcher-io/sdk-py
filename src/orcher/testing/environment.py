@@ -10,20 +10,33 @@ from __future__ import annotations
 import asyncio
 import inspect
 import uuid
+import zlib
+from collections import deque
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
-from orcher._internal.arguments import unpack_arguments
+from orcher._internal.arguments import pack_arguments, unpack_arguments
+from orcher.errors import ErrorCode, WorkflowError, WorkflowSuspendedError
 from orcher.testing.mocks import MockTaskBuilder, MockTaskRegistry
 from orcher.testing.time_controller import TimeController
 from orcher.testing.types import (
+    ChildWorkflowExecution,
     ExecutionStatus,
     ExecutionTrace,
     TaskExecution,
     TestEnvOptions,
     TestEnvStats,
     TestWorkflowOptions,
+    TimerExecution,
+    WorkflowEvent,
+    WorkflowQuery,
 )
+from orcher.types import WorkflowExecution
+from orcher.workflow.child import ChildWorkflowHandle
+from orcher.workflow.info import WorkflowInfo
+from orcher.workflow.random import WorkflowRandom
+from orcher.workflow.time import WorkflowTime
 
 TInput = TypeVar("TInput")
 TResult = TypeVar("TResult")
@@ -83,6 +96,10 @@ class TestWorkflowEnvironment:
         self._time_controller = TimeController(self._options.initial_time)
         self._traces: dict[str, ExecutionTrace] = {}
         self._stats = TestEnvStats()
+        # The context of each workflow run so far, by workflow id, and the
+        # events sent to each workflow id, including ones not started yet.
+        self._contexts: dict[str, TestWorkflowContext] = {}
+        self._mailboxes: dict[str, _Mailbox] = {}
 
     @classmethod
     def create(cls, options: TestEnvOptions | None = None) -> TestWorkflowEnvironment:
@@ -141,9 +158,18 @@ class TestWorkflowEnvironment:
         """
         options = options or TestWorkflowOptions()
         workflow_id = options.workflow_id or f"test-{uuid.uuid4().hex[:8]}"
+        return await self._run(workflow_class, input_data, workflow_id, options)
 
-        workflow_name = getattr(workflow_class, "__orcher_workflow__", None)
-        workflow_type = workflow_name.name if workflow_name else workflow_class.__name__
+    async def _run(
+        self,
+        workflow_class: Any,
+        input_data: Any,
+        workflow_id: str,
+        options: TestWorkflowOptions,
+    ) -> Any:
+        """Run a workflow to its end, and again from the start each time it
+        restarts fresh."""
+        workflow_type = _workflow_type(workflow_class)
 
         trace = ExecutionTrace(
             workflow_id=workflow_id,
@@ -157,28 +183,32 @@ class TestWorkflowEnvironment:
         start_time = datetime.now()
 
         try:
-            # The test context routes every task call through the mock registry.
-            context = TestWorkflowContext(
-                workflow_id=workflow_id,
-                workflow_type=workflow_type,
-                mock_registry=self._mock_registry,
-                time_controller=self._time_controller,
-                trace=trace,
-                stats=self._stats,
-            )
-
-            args, kwargs = _workflow_arguments(input_data)
-            if isinstance(workflow_class, type):
-                workflow_instance = workflow_class()
-                if not hasattr(workflow_instance, "run"):
-                    raise ValueError(
-                        f"Workflow class {workflow_class.__name__} has no 'run' method"
-                    )
-                result = workflow_instance.run(context, *args, **kwargs)
-            else:
-                result = workflow_class(context, *args, **kwargs)
-            if inspect.isawaitable(result):
-                result = await result
+            while True:
+                # The test context routes every task call through the mock
+                # registry, and every other durable call to this environment.
+                context = TestWorkflowContext(
+                    workflow_id=workflow_id,
+                    workflow_type=workflow_type,
+                    mock_registry=self._mock_registry,
+                    time_controller=self._time_controller,
+                    trace=trace,
+                    stats=self._stats,
+                    environment=self,
+                    task_queue=options.task_queue or self._options.task_queue,
+                    version=_workflow_version(workflow_class),
+                )
+                self._contexts[workflow_id] = context
+                try:
+                    result = await _call_workflow(workflow_class, context, input_data)
+                except _RestartFreshError as restart:
+                    # A new execution under the same workflow id, with a
+                    # fresh history and the input it was given.
+                    input_data = restart.input
+                    if restart.workflow_type:
+                        workflow_class = _registered_workflow(restart.workflow_type)
+                    trace.restarts += 1
+                    continue
+                break
 
             trace.status = ExecutionStatus.COMPLETED
             trace.result = result
@@ -192,7 +222,8 @@ class TestWorkflowEnvironment:
             return result
 
         except Exception as e:
-            trace.status = ExecutionStatus.FAILED
+            cancelled = isinstance(e, WorkflowError) and e.code == ErrorCode.WORKFLOW_CANCELLED
+            trace.status = ExecutionStatus.CANCELLED if cancelled else ExecutionStatus.FAILED
             trace.error = e
             trace.end_time = self._time_controller.now()
 
@@ -227,8 +258,113 @@ class TestWorkflowEnvironment:
             >>> # Do other things...
             >>> await env.advance_time(5000)
             >>> result = await task
+
+        The workflow runs until it first waits before this returns, so the
+        events, queries and updates sent to it next find it waiting and its
+        handlers registered.
         """
-        return asyncio.create_task(self.execute_workflow(workflow_class, input_data, options))
+        running = asyncio.create_task(self.execute_workflow(workflow_class, input_data, options))
+        await _let_run()
+        return running
+
+    # =========================================================================
+    # Events, queries, updates and cancellation
+    # =========================================================================
+
+    async def send_event(self, workflow_id: str, event_name: str, data: Any = None) -> None:
+        """
+        Send an event to a workflow, as a client's ``send_event`` does.
+
+        The workflow receives it from ``ctx.wait_for_event(event_name)``. An
+        event sent before the workflow waits for it, or before it starts, is
+        held until it does.
+
+        Example:
+            >>> running = await env.start_workflow(
+            ...     ApprovalWorkflow, None, TestWorkflowOptions(workflow_id="approval-1")
+            ... )
+            >>> await env.send_event("approval-1", "approved", {"by": "ops"})
+            >>> result = await running
+        """
+        self._mailbox(workflow_id).put(event_name, data)
+        await _let_run()
+
+    async def query_workflow(self, workflow_id: str, query_name: str, *args: Any) -> Any:
+        """
+        Run a workflow's query handler, registered with
+        ``ctx.register_query_handler``, and answer what it returns. The
+        handler is called with the workflow's context and then ``args``, as
+        the worker calls it.
+
+        Raises:
+            ValueError: If the workflow has not run, or registered no handler
+                by that name.
+        """
+        context, handler = self._handler(workflow_id, query_name, "query")
+        # Called as the worker calls it: the workflow context first.
+        result = handler(context, *args)
+        if inspect.isawaitable(result):
+            result = await result
+        self._traces[workflow_id].queries_handled.append(
+            WorkflowQuery(name=query_name, args=list(args), result=result)
+        )
+        return result
+
+    async def update_workflow(self, workflow_id: str, update_name: str, *args: Any) -> Any:
+        """
+        Run a workflow's update handler, registered with
+        ``ctx.register_update_handler``, and answer what it returns. The
+        handler is called with the workflow's context and then ``args``, as
+        the worker calls it.
+
+        Raises:
+            ValueError: If the workflow has not run, or registered no handler
+                by that name.
+        """
+        context, handler = self._handler(workflow_id, update_name, "update")
+        result = handler(context, *args)
+        if inspect.isawaitable(result):
+            result = await result
+        await _let_run()
+        return result
+
+    async def cancel_workflow(self, workflow_id: str) -> None:
+        """
+        Request cancellation of a running workflow, as a client's ``cancel``
+        does.
+
+        The workflow learns of it at its next wait, or the one it is in, which
+        raises ``WorkflowError`` with code ``WORKFLOW_CANCELLED``. What it runs
+        after that is its cleanup, and ``ctx.is_cancel_requested()`` is then
+        True. Cancelling a workflow that has ended does nothing.
+        """
+        context = self._contexts.get(workflow_id)
+        trace = self._traces.get(workflow_id)
+        if context is None or trace is None or trace.status != ExecutionStatus.RUNNING:
+            return
+        context._request_cancel()
+        await _let_run()
+
+    def _mailbox(self, workflow_id: str) -> _Mailbox:
+        mailbox = self._mailboxes.get(workflow_id)
+        if mailbox is None:
+            mailbox = self._mailboxes[workflow_id] = _Mailbox()
+        return mailbox
+
+    def _handler(
+        self, workflow_id: str, name: str, kind: str
+    ) -> tuple[TestWorkflowContext, Callable[..., Any]]:
+        context = self._contexts.get(workflow_id)
+        if context is None:
+            raise ValueError(f"No workflow {workflow_id!r} has run in this environment")
+        handlers = context._query_handlers if kind == "query" else context._update_handlers
+        handler = handlers.get(name)
+        if handler is None:
+            raise ValueError(
+                f"Workflow {workflow_id!r} registered no {kind} handler {name!r}; "
+                f"it registered {sorted(handlers)}"
+            )
+        return context, handler
 
     # =========================================================================
     # Task Mocking
@@ -603,6 +739,8 @@ class TestWorkflowEnvironment:
         """
         self._mock_registry.clear()
         self._traces.clear()
+        self._contexts.clear()
+        self._mailboxes.clear()
         self._time_controller.clear_timers()
 
     def reset(self) -> None:
@@ -616,6 +754,8 @@ class TestWorkflowEnvironment:
         """
         self._mock_registry.clear()
         self._traces.clear()
+        self._contexts.clear()
+        self._mailboxes.clear()
         self._time_controller.reset(self._options.initial_time)
         self._stats = TestEnvStats()
 
@@ -624,9 +764,16 @@ class TestWorkflowContext:
     """
     Workflow context for test execution.
 
-    Provides the same interface as WorkflowContext but routes
-    task execution through the mock registry.
+    Provides the interface of ``WorkflowContext``, run in memory: tasks go
+    through the mock registry; timers run on the environment's controlled
+    time; events, queries, updates and cancellation come from the
+    environment's ``send_event``, ``query_workflow``, ``update_workflow`` and
+    ``cancel_workflow``; and child workflows run in the same environment.
+    Nothing is journaled, so nothing is replayed and ``replaying`` is always
+    False.
     """
+
+    __test__ = False  # Prevent pytest from collecting this class
 
     def __init__(
         self,
@@ -636,6 +783,9 @@ class TestWorkflowContext:
         time_controller: TimeController,
         trace: ExecutionTrace,
         stats: TestEnvStats,
+        environment: TestWorkflowEnvironment | None = None,
+        task_queue: str = "test-queue",
+        version: str = "1.0",
     ) -> None:
         """Initialize the test context."""
         self._workflow_id = workflow_id
@@ -645,6 +795,29 @@ class TestWorkflowContext:
         self._trace = trace
         self._stats = stats
         self._state: dict[str, Any] = trace.state
+        self._env = environment if environment is not None else TestWorkflowEnvironment()
+        self._task_queue = task_queue
+        self._info = WorkflowInfo(
+            workflow_id=workflow_id,
+            run_id=str(uuid.uuid4()),
+            workflow_type=workflow_type,
+            task_queue=task_queue,
+            namespace=self._env._options.namespace,
+            attempt=1,
+            started_at=time_controller.now(),
+            version=version,
+        )
+        # Seeded from the workflow id, so a test sees the same numbers each run.
+        self._random = WorkflowRandom(zlib.crc32(workflow_id.encode("utf-8")))
+        self._time = _TestWorkflowTime(time_controller)
+        self._query_handlers: dict[str, Callable[..., Any]] = {}
+        self._update_handlers: dict[str, Callable[..., Any]] = {}
+        self._children: dict[str, tuple[asyncio.Task[Any], ChildWorkflowExecution]] = {}
+        self._cancel_requested = False
+        self._cancel_delivered = False
+        self._cancel_event = asyncio.Event()
+
+    # ── Identity ─────────────────────────────────────────────────────
 
     @property
     def workflow_id(self) -> str:
@@ -655,6 +828,47 @@ class TestWorkflowContext:
     def workflow_type(self) -> str:
         """Get workflow type."""
         return self._workflow_type
+
+    @property
+    def info(self) -> WorkflowInfo:
+        """Get workflow execution information."""
+        return self._info
+
+    @property
+    def version(self) -> str:
+        """The workflow's version string, a metadata label only."""
+        return self._info.version
+
+    @property
+    def execution(self) -> WorkflowExecution:
+        """Get the workflow execution identifier."""
+        return WorkflowExecution(workflow_id=self._info.workflow_id, run_id=self._info.run_id)
+
+    @property
+    def replaying(self) -> bool:
+        """Always False: nothing is journaled in tests, so nothing replays."""
+        return False
+
+    @property
+    def is_replaying(self) -> bool:
+        """Check if workflow is replaying (always False in tests)."""
+        return False
+
+    @property
+    def random(self) -> WorkflowRandom:
+        """The workflow's random numbers, seeded from its workflow id."""
+        return self._random
+
+    @property
+    def time(self) -> WorkflowTime:
+        """The workflow clock: the environment's controlled time."""
+        return self._time
+
+    def now(self) -> datetime:
+        """Get current time."""
+        return self._time_controller.now()
+
+    # ── Tasks and closures ───────────────────────────────────────────
 
     async def execute_task(
         self,
@@ -685,6 +899,7 @@ class TestWorkflowContext:
         Returns:
             Task result from mock
         """
+        self._deliver_cancel()
         task_name = _task_name(task_ref)
         if kwargs:
             input_data = kwargs
@@ -712,42 +927,294 @@ class TestWorkflowContext:
             self._stats.tasks_executed += 1
             raise
 
+    async def execute(self, step_name: str, closure: Callable[[], Any]) -> Any:
+        """Run a closure as a step and return its result.
+
+        In production its result is journaled so a replay does not run it
+        again; in tests nothing replays, so it simply runs.
+        """
+        result = closure()
+        if inspect.isawaitable(result):
+            result = await result
+        return result
+
+    async def create_session(self, options: Any = None) -> _TestSession:
+        """Create a session. In tests its tasks run through the mocks as any
+        other task does; ``complete()`` closes it."""
+        self._deliver_cancel()
+        return _TestSession(self, f"session_{len(self._trace.tasks_executed)}")
+
+    # ── Timers ───────────────────────────────────────────────────────
+
     async def sleep(self, duration: timedelta | float) -> None:
         """
         Sleep for the specified duration (advances test time).
 
-        Matches ``WorkflowContext.sleep``: pass a ``timedelta``, or a bare number
-        interpreted as seconds, so a timer behaves the same in tests as in
-        production.
+        The environment's time moves forward by ``duration`` at once, firing
+        the timers due on the way. Pass a ``timedelta``; a bare number is
+        taken as seconds.
 
         Args:
             duration: How long to sleep — a ``timedelta`` or seconds as a number.
 
         Example:
             >>> await ctx.sleep(timedelta(hours=1))
-            >>> await ctx.sleep(60)  # 60 seconds
         """
+        await self._sleep(None, duration)
+
+    async def sleep_with_id(self, timer_id: str, duration: timedelta) -> None:
+        """Sleep, as :meth:`sleep` does, on a timer with the given id."""
+        await self._sleep(timer_id, duration)
+
+    async def _sleep(self, timer_id: str | None, duration: timedelta | float) -> None:
+        self._deliver_cancel()
         if isinstance(duration, (int, float)):
             duration = timedelta(seconds=duration)
-        await self._time_controller.advance(int(duration.total_seconds() * 1000))
+        duration_ms = int(duration.total_seconds() * 1000)
+        created_at = self._time_controller.now()
+        timer = TimerExecution(
+            timer_id=timer_id or f"timer-{len(self._trace.timers) + 1}",
+            duration_ms=duration_ms,
+            created_at=created_at,
+            fire_at=created_at + timedelta(milliseconds=duration_ms),
+        )
+        self._trace.timers.append(timer)
+        await self._time_controller.advance(duration_ms)
+        timer.fired = True
         self._stats.timers_created += 1
 
-    def get_state(self, key: str) -> Any:
-        """Get workflow state value."""
-        return self._state.get(key)
+    # ── Events ───────────────────────────────────────────────────────
+
+    async def wait_for_event(self, event_name: str) -> Any:
+        """Wait for an event, sent with the environment's ``send_event`` or a
+        workflow's ``ctx.send_event``.
+
+        Returns:
+            The event payload.
+        """
+        return await self._wait_for_event(event_name, None)
+
+    async def wait_for_event_with_timeout(self, event_name: str, timeout: timedelta) -> Any:
+        """Wait for an event up to ``timeout`` of the environment's time.
+
+        The deadline passes when the test moves time past it, with
+        ``env.advance_time``, or a workflow's ``sleep`` does.
+
+        Raises:
+            TimeoutError: If the timeout expires before the event is received.
+        """
+        if timeout.total_seconds() <= 0:
+            raise ValueError("wait_for_event_with_timeout: timeout must be greater than zero")
+        return await self._wait_for_event(event_name, timeout)
+
+    async def _wait_for_event(self, event_name: str, timeout: timedelta | None) -> Any:
+        self._deliver_cancel()
+        wait = self._env._mailbox(self._workflow_id).take(event_name)
+        deadline: str | None = None
+        if timeout is not None and not wait.done():
+
+            def expire() -> None:
+                if not wait.done():
+                    wait.set_exception(
+                        TimeoutError(f"Timed out after {timeout} waiting for event {event_name!r}")
+                    )
+
+            deadline = self._time_controller.create_timer(
+                int(timeout.total_seconds() * 1000), expire
+            )
+        try:
+            data = await self._block(wait, abandon=True)
+        finally:
+            if deadline is not None:
+                self._time_controller.cancel_timer(deadline)
+        self._trace.events_received.append(
+            WorkflowEvent(
+                name=event_name,
+                data=data,
+                timestamp=self._time_controller.now(),
+                event_id=str(uuid.uuid4()),
+            )
+        )
+        return data
+
+    async def send_event(self, target_workflow_id: str, event_name: str, data: Any = None) -> None:
+        """Send an event to another workflow run in this environment."""
+        self._env._mailbox(target_workflow_id).put(event_name, data)
+
+    # ── Queries and updates ──────────────────────────────────────────
+
+    def register_query_handler(self, name: str, handler: Callable[..., Any]) -> None:
+        """Register a query handler, run by the environment's ``query_workflow``."""
+        self._query_handlers[name] = handler
+
+    def register_update_handler(self, name: str, handler: Callable[..., Any]) -> None:
+        """Register an update handler, run by the environment's ``update_workflow``."""
+        self._update_handlers[name] = handler
+
+    # ── Child workflows ──────────────────────────────────────────────
+
+    async def execute_child_workflow(
+        self,
+        workflow_type: Any,
+        *,
+        workflow_id: str | None = None,
+        args: tuple[Any, ...] = (),
+        task_queue: str | None = None,
+        retry_policy: Any = None,
+    ) -> Any:
+        """Run a child workflow in this environment and return its result.
+
+        The child is the registered ``@workflow`` of that name (or the
+        decorated function or class itself), run with ``args`` as the worker
+        passes them. Its tasks go through the same mocks.
+
+        Raises:
+            WorkflowError: If the child failed or was cancelled.
+        """
+        handle = await self.start_child_workflow(
+            workflow_type,
+            workflow_id=workflow_id,
+            args=args,
+            task_queue=task_queue,
+            retry_policy=retry_policy,
+        )
+        return await handle.result()
+
+    async def start_child_workflow(
+        self,
+        workflow_type: Any,
+        *,
+        workflow_id: str | None = None,
+        args: tuple[Any, ...] = (),
+        task_queue: str | None = None,
+        retry_policy: Any = None,
+    ) -> ChildWorkflowHandle[Any]:
+        """Start a child workflow in this environment and return its handle."""
+        self._deliver_cancel()
+        handler = _registered_workflow(workflow_type)
+        child_type = _workflow_type(handler)
+        child_id = workflow_id or f"{self._workflow_id}-child-{len(self._children) + 1}"
+        input_data = pack_arguments(args)
+        record = ChildWorkflowExecution(
+            workflow_id=child_id,
+            workflow_type=child_type,
+            input=input_data,
+            status=ExecutionStatus.RUNNING,
+            parent_workflow_id=self._workflow_id,
+        )
+        self._trace.child_workflows.append(record)
+        running = asyncio.ensure_future(
+            self._env._run(
+                handler,
+                input_data,
+                child_id,
+                TestWorkflowOptions(workflow_id=child_id, task_queue=task_queue),
+            )
+        )
+
+        def ended(done: asyncio.Task[Any]) -> None:
+            if done.cancelled():
+                record.status = ExecutionStatus.CANCELLED
+            elif done.exception() is not None:
+                error = done.exception()
+                cancelled = (
+                    isinstance(error, WorkflowError) and error.code == ErrorCode.WORKFLOW_CANCELLED
+                )
+                record.status = ExecutionStatus.CANCELLED if cancelled else ExecutionStatus.FAILED
+            else:
+                record.status = ExecutionStatus.COMPLETED
+                record.result = done.result()
+
+        running.add_done_callback(ended)
+        self._children[child_id] = (running, record)
+        await _let_run()
+        run_id = (
+            self._env._contexts[child_id]._info.run_id if child_id in self._env._contexts else ""
+        )
+        return ChildWorkflowHandle(child_id, run_id, child_type, context=self)  # type: ignore[arg-type]
+
+    async def _resolve_child(self, workflow_id: str) -> Any:
+        running, _ = self._children[workflow_id]
+        try:
+            return await self._block(running, abandon=False)
+        except WorkflowError as e:
+            if e.code == ErrorCode.WORKFLOW_CANCELLED and e.workflow_id == workflow_id:
+                raise
+            if e.workflow_id == self._workflow_id:
+                # This workflow's own cancellation, delivered at the wait.
+                raise
+            raise WorkflowError.execution_failed(workflow_id=workflow_id, message=str(e)) from e
+        except Exception as e:
+            raise WorkflowError.execution_failed(workflow_id=workflow_id, message=str(e)) from e
+
+    async def cancel_child(self, workflow_id: str) -> None:
+        """Request cancellation of a child workflow, as the environment's
+        ``cancel_workflow`` does."""
+        await self._env.cancel_workflow(workflow_id)
+
+    # ── State ────────────────────────────────────────────────────────
+
+    def get_state(self, key: str, default: Any = None) -> Any:
+        """Get workflow state value, or ``default`` when it is not set."""
+        return self._state.get(key, default)
 
     def set_state(self, key: str, value: Any) -> None:
         """Set workflow state value."""
         self._state[key] = value
 
-    def now(self) -> datetime:
-        """Get current time."""
-        return self._time_controller.now()
+    # ── Restart and cancellation ─────────────────────────────────────
 
-    @property
-    def is_replaying(self) -> bool:
-        """Check if workflow is replaying (always False in tests)."""
-        return False
+    def restart_fresh(
+        self,
+        input: Any = None,  # noqa: A002
+        *,
+        workflow_type: str | None = None,
+        task_queue: str | None = None,
+        timeout: timedelta | None = None,
+        retry_policy: Any = None,
+    ) -> None:
+        """Restart the workflow with a fresh history: the environment runs it
+        again from the start with ``input``, under the same workflow id.
+        ``trace.restarts`` counts how many times it did."""
+        if timeout is not None and not isinstance(timeout, timedelta):
+            raise TypeError(
+                f"restart_fresh timeout must be a timedelta, not {type(timeout).__name__}"
+            )
+        raise _RestartFreshError(input, workflow_type)
+
+    def is_cancel_requested(self) -> bool:
+        """Whether the workflow has been told it is being cancelled: True from
+        the wait that raised ``WORKFLOW_CANCELLED`` onwards."""
+        return self._cancel_delivered
+
+    def _request_cancel(self) -> None:
+        self._cancel_requested = True
+        self._cancel_event.set()
+
+    def _deliver_cancel(self) -> None:
+        """At a wait: raise the cancellation the first time after it was
+        requested; the waits after that run normally, as the cleanup's."""
+        if self._cancel_requested and not self._cancel_delivered:
+            self._cancel_delivered = True
+            raise WorkflowError.cancelled(self._workflow_id)
+
+    async def _block(self, waiting: asyncio.Future[Any], *, abandon: bool) -> Any:
+        """Wait for ``waiting``, or for a cancellation requested meanwhile,
+        which is raised instead. ``abandon`` cancels what was waited for then,
+        so an event that arrives later is left for the next wait."""
+        if waiting.done() or self._cancel_delivered:
+            return await waiting
+        cancel = asyncio.ensure_future(self._cancel_event.wait())
+        try:
+            await asyncio.wait({waiting, cancel}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            cancel.cancel()
+        if waiting.done():
+            return waiting.result()
+        if abandon:
+            waiting.cancel()
+        self._deliver_cancel()
+        return await waiting
 
 
 def _task_name(task_ref: Any) -> str:
@@ -762,3 +1229,150 @@ def _task_name(task_ref: Any) -> str:
 def _workflow_arguments(input_data: Any) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Spread a workflow input into call arguments, as the worker does."""
     return unpack_arguments(input_data)
+
+
+def _workflow_type(workflow_class: Any) -> str:
+    """The registered name of a ``@workflow`` function or class."""
+    metadata = getattr(workflow_class, "__orcher_workflow__", None)
+    return metadata.name if metadata else workflow_class.__name__
+
+
+def _workflow_version(workflow_class: Any) -> str:
+    metadata = getattr(workflow_class, "__orcher_workflow__", None)
+    return metadata.version if metadata else "1.0"
+
+
+def _registered_workflow(workflow: Any) -> Any:
+    """The handler of a workflow named by its registered name, or the
+    ``@workflow`` function or class itself."""
+    if not isinstance(workflow, str):
+        return workflow
+    from orcher.decorators.registry import GlobalRegistry
+
+    metadata = GlobalRegistry.get_instance().get_workflow(workflow)
+    if metadata is None:
+        raise ValueError(
+            f"No workflow named {workflow!r} is registered: import the module that "
+            "defines it with @workflow"
+        )
+    return metadata.handler
+
+
+async def _call_workflow(workflow_class: Any, context: TestWorkflowContext, input_data: Any) -> Any:
+    args, kwargs = _workflow_arguments(input_data)
+    if isinstance(workflow_class, type):
+        workflow_instance = workflow_class()
+        if not hasattr(workflow_instance, "run"):
+            raise ValueError(f"Workflow class {workflow_class.__name__} has no 'run' method")
+        result = workflow_instance.run(context, *args, **kwargs)
+    else:
+        result = workflow_class(context, *args, **kwargs)
+    if inspect.isawaitable(result):
+        result = await result
+    return result
+
+
+async def _let_run() -> None:
+    """Let the workflows this environment runs go on until each waits."""
+    for _ in range(10):
+        await asyncio.sleep(0)
+
+
+class _RestartFreshError(WorkflowSuspendedError):
+    """Raised by ``restart_fresh``: the environment runs the workflow again."""
+
+    def __init__(self, input_data: Any, workflow_type: str | None) -> None:
+        super().__init__("Restarting workflow with fresh history")
+        self.input = input_data
+        self.workflow_type = workflow_type
+
+
+class _Mailbox:
+    """The events sent to one workflow id, matched to its waits by name."""
+
+    def __init__(self) -> None:
+        self._events: dict[str, deque[Any]] = {}
+        self._waits: dict[str, deque[asyncio.Future[Any]]] = {}
+
+    def put(self, event_name: str, data: Any) -> None:
+        waits = self._waits.get(event_name)
+        while waits:
+            wait = waits.popleft()
+            if not wait.done():
+                wait.set_result(data)
+                return
+        self._events.setdefault(event_name, deque()).append(data)
+
+    def take(self, event_name: str) -> asyncio.Future[Any]:
+        """A future resolved with the next event by this name."""
+        wait: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        held = self._events.get(event_name)
+        if held:
+            wait.set_result(held.popleft())
+        else:
+            self._waits.setdefault(event_name, deque()).append(wait)
+        return wait
+
+
+class _TestWorkflowTime(WorkflowTime):
+    """The workflow clock, read from the environment's controlled time."""
+
+    def __init__(self, time_controller: TimeController) -> None:
+        super().__init__(time_controller.now())
+        self._controller = time_controller
+
+    def now(self) -> datetime:
+        return self._controller.now()
+
+    def elapsed(self) -> timedelta:
+        return self._controller.now() - self._started_at
+
+
+class _TestSession:
+    """A session in the test environment: its tasks run as any others."""
+
+    def __init__(self, context: TestWorkflowContext, session_id: str) -> None:
+        from orcher.workflow.session import SessionInfo, SessionState
+
+        self._ctx = context
+        self._info = SessionInfo(
+            session_id=session_id,
+            session_queue=f"{context._task_queue}__session__test",
+            worker_identity="test-worker",
+            state=SessionState.OPEN,
+        )
+
+    async def execute_task(self, task_fn: Callable[..., Any], **kwargs: Any) -> Any:
+        if not self.is_open:
+            raise RuntimeError(
+                f"Cannot execute task on session '{self._info.session_id}': "
+                f"state is {self._info.state.value}"
+            )
+        return await self._ctx.execute_task(task_fn, **kwargs)
+
+    def complete(self) -> None:
+        from orcher.workflow.session import SessionState
+
+        self._info.state = SessionState.CLOSED
+
+    @property
+    def info(self) -> Any:
+        return self._info
+
+    @property
+    def is_open(self) -> bool:
+        from orcher.workflow.session import SessionState
+
+        return self._info.state == SessionState.OPEN
+
+    @property
+    def session_id(self) -> str:
+        return self._info.session_id
+
+    @property
+    def worker_identity(self) -> str:
+        return self._info.worker_identity
+
+    @property
+    def session_queue(self) -> str:
+        return self._info.session_queue
