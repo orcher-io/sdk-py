@@ -192,8 +192,9 @@ class TestWorkerBuilder:
 
     def test_all_options(self) -> None:
         """Test building with all configuration options."""
-        # The poll intervals and the force shutdown timeout are deprecated and
-        # ignored, and say so; they are still carried.
+        # The poll intervals, the force shutdown timeout and the binary
+        # checksum are deprecated and ignored, and say so; they are still
+        # carried.
         with pytest.warns(DeprecationWarning, match="no effect"):
             service = (
                 WorkerBuilder.create()
@@ -283,15 +284,18 @@ class TestService:
 
     def test_service_identity(self) -> None:
         """Test Worker identity information."""
-        service = (
-            Worker.builder()
-            .server_url("http://localhost:50051")
-            .task_queue("test-queue")
-            .identity("my-worker")
-            .version_id("v1.0.0")
-            .binary_checksum("abc123")
-            .build()
-        )
+        # binary_checksum is deprecated and ignored, and says so; it is still
+        # reported in the identity.
+        with pytest.warns(DeprecationWarning, match="binary_checksum"):
+            service = (
+                Worker.builder()
+                .server_url("http://localhost:50051")
+                .task_queue("test-queue")
+                .identity("my-worker")
+                .version_id("v1.0.0")
+                .binary_checksum("abc123")
+                .build()
+            )
 
         identity = service.get_identity()
         assert identity.worker_id == "my-worker"
