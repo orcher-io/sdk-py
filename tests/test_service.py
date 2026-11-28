@@ -474,6 +474,10 @@ class TestRegisterTaskInstance:
         service._validate_task_instances()
 
 
+# The engine the lifecycle tests run against.
+SERVER_URL = os.environ.get("ORCHER_SERVER_URL", "http://localhost:50051")
+
+
 @pytest.mark.skipif(
     os.environ.get("ORCHER_INTEGRATION_TESTS", "").lower() not in ("1", "true", "yes"),
     reason="Integration tests disabled. Set ORCHER_INTEGRATION_TESTS=1 to enable.",
@@ -487,15 +491,20 @@ class TestWorkerLifecycle:
 
     @pytest.fixture(autouse=True)
     def reset_registry(self) -> None:
-        """Reset the global registry before each test."""
+        """Reset the global registry before each test, and register one
+        workflow: the worker host refuses to start with nothing to run."""
         GlobalRegistry.get_instance().reset()
+
+        @workflow(name="lifecycle-noop")
+        async def noop(ctx: WorkflowContext) -> None:
+            return None
 
     @pytest.mark.asyncio
     async def test_service_run_and_shutdown(self) -> None:
         """Test running and shutting down a Worker."""
         service = (
             Worker.builder()
-            .server_url("http://localhost:50051")
+            .server_url(SERVER_URL)
             .task_queue("test-queue")
             .shutdown_grace_time(100)  # Fast shutdown for tests
             .build()
@@ -523,7 +532,7 @@ class TestWorkerLifecycle:
         """Test force shutdown."""
         service = (
             Worker.builder()
-            .server_url("http://localhost:50051")
+            .server_url(SERVER_URL)
             .task_queue("test-queue")
             .shutdown_grace_time(100)
             .build()
@@ -546,7 +555,7 @@ class TestWorkerLifecycle:
         """Test that starting a running service raises error."""
         service = (
             Worker.builder()
-            .server_url("http://localhost:50051")
+            .server_url(SERVER_URL)
             .task_queue("test-queue")
             .shutdown_grace_time(100)
             .build()
@@ -570,7 +579,7 @@ class TestWorkerLifecycle:
         """Test that stats are updated after running."""
         service = (
             Worker.builder()
-            .server_url("http://localhost:50051")
+            .server_url(SERVER_URL)
             .task_queue("test-queue")
             .shutdown_grace_time(100)
             .build()
@@ -599,7 +608,7 @@ class TestWorkerLifecycle:
         """Test that shutdown can be called multiple times."""
         service = (
             Worker.builder()
-            .server_url("http://localhost:50051")
+            .server_url(SERVER_URL)
             .task_queue("test-queue")
             .shutdown_grace_time(100)
             .build()
@@ -624,7 +633,7 @@ class TestWorkerLifecycle:
     async def test_shutdown_on_stopped_service(self) -> None:
         """Test that shutdown on stopped service is no-op."""
         service = (
-            Worker.builder().server_url("http://localhost:50051").task_queue("test-queue").build()
+            Worker.builder().server_url(SERVER_URL).task_queue("test-queue").build()
         )
 
         # Should not raise

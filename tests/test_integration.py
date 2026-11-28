@@ -1,13 +1,16 @@
-"""Integration tests for the Python SDK against a running orchestrator.
+"""Integration tests for the Python SDK against a running engine.
 
-These tests exercise the full round-trip from the SDK to the orchestrator and
-back. They need an orchestrator reachable at ORCHER_SERVER_URL (default
-http://localhost:50051).
+These tests run a real worker and client against an Orcher engine reachable at
+ORCHER_SERVER_URL (default http://localhost:50051), in ORCHER_NAMESPACE
+(default ``default``). Each test run uses a task queue of its own.
 
 The whole module is skipped unless ORCHER_INTEGRATION_TESTS is set to 1, true
 or yes:
 
     ORCHER_INTEGRATION_TESTS=1 pytest tests/test_integration.py -v
+
+The contract suite (``contract/``) checks durable behavior scenario by
+scenario; these tests check the public client and worker API end to end.
 """
 
 from __future__ import annotations
@@ -17,396 +20,185 @@ import contextlib
 import os
 import uuid
 from collections.abc import AsyncGenerator
-from typing import TYPE_CHECKING
+from datetime import timedelta
+from typing import Any
 
 import pytest
+import pytest_asyncio
 
-if TYPE_CHECKING:
-    from orcher._native import Client
-
-# Skip every test in this module unless ORCHER_INTEGRATION_TESTS is set.
-pytestmark = pytest.mark.skipif(
-    os.environ.get("ORCHER_INTEGRATION_TESTS", "").lower() not in ("1", "true", "yes"),
-    reason="Integration tests disabled. Set ORCHER_INTEGRATION_TESTS=1 to enable.",
+from orcher import (
+    Client,
+    ClientConfig,
+    GlobalRegistry,
+    TaskContext,
+    Worker,
+    WorkflowContext,
+    WorkflowStatus,
+    task,
+    workflow,
 )
+from orcher.errors import ErrorCode, WorkflowError
 
+pytestmark = [
+    pytest.mark.skipif(
+        os.environ.get("ORCHER_INTEGRATION_TESTS", "").lower() not in ("1", "true", "yes"),
+        reason="Integration tests disabled. Set ORCHER_INTEGRATION_TESTS=1 to enable.",
+    ),
+    # One event loop for the module, which the worker it starts once runs on.
+    pytest.mark.asyncio(loop_scope="module"),
+]
 
-# Server settings, overridable through the environment.
-ORCHESTRATOR_URL = os.environ.get("ORCHER_SERVER_URL", "http://localhost:50051")
+SERVER_URL = os.environ.get("ORCHER_SERVER_URL", "http://localhost:50051")
 NAMESPACE = os.environ.get("ORCHER_NAMESPACE", "default")
-TASK_QUEUE = os.environ.get("ORCHER_TASK_QUEUE", "integration-test-queue")
+RESULT_TIMEOUT = 30.0
 
 
-class TestNativeClientConnection:
-    """Test native client connection to orchestrator."""
+def _define() -> None:
+    """Register the workflows and tasks the worker serves."""
 
-    @pytest.mark.asyncio
-    async def test_native_client_connect(self) -> None:
-        """Test that native client can connect to orchestrator."""
-        from orcher._native import Client, ClientConfig
+    @task(name="integration.greet")
+    async def greet(ctx: TaskContext, name: str) -> str:
+        return f"Hello, {name}!"
 
-        config = ClientConfig(
-            server_url=ORCHESTRATOR_URL,
-            namespace=NAMESPACE,
+    @workflow(name="integration.greeting")
+    async def greeting(ctx: WorkflowContext, name: str) -> str:
+        return await ctx.execute_task(greet, name=name)
+
+    @workflow(name="integration.approval")
+    async def approval(ctx: WorkflowContext) -> Any:
+        decisions: list[Any] = []
+        # Query handlers receive the workflow context first, as update handlers do.
+        ctx.register_query_handler("decisions", lambda _ctx: list(decisions))
+        decision = await ctx.wait_for_event("decided")
+        decisions.append(decision)
+        return decision
+
+    @workflow(name="integration.waits-forever")
+    async def waits_forever(ctx: WorkflowContext) -> None:
+        await ctx.sleep(timedelta(hours=1))
+
+
+@pytest.fixture(scope="module")
+def task_queue() -> str:
+    return f"integration-{uuid.uuid4().hex[:8]}"
+
+
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
+async def worker(task_queue: str) -> AsyncGenerator[Worker, None]:
+    GlobalRegistry.reset()
+    _define()
+    running = (
+        Worker.builder()
+        .server_url(SERVER_URL)
+        .namespace(NAMESPACE)
+        .task_queue(task_queue)
+        .shutdown_grace_time(timedelta(seconds=1))
+        .build()
+    )
+    run = asyncio.create_task(running.run())
+    for _ in range(100):
+        if running.is_running() or run.done():
+            break
+        await asyncio.sleep(0.05)
+    if run.done():
+        run.result()  # The worker failed to start: raise why.
+    yield running
+    await running.shutdown()
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(run, timeout=10)
+    GlobalRegistry.reset()
+
+
+@pytest_asyncio.fixture(loop_scope="module")
+async def client() -> AsyncGenerator[Client, None]:
+    async with Client(ClientConfig(server_url=SERVER_URL, namespace=NAMESPACE)) as connected:
+        yield connected
+
+
+def workflow_id(prefix: str) -> str:
+    return f"{prefix}-{uuid.uuid4()}"
+
+
+async def until_status(handle: Any, wanted: WorkflowStatus) -> None:
+    for _ in range(100):
+        if await handle.status() == wanted:
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError(f"{handle.workflow_id} never reached {wanted}")
+
+
+@pytest.mark.usefixtures("worker")
+class TestWorkflows:
+    async def test_the_client_connects_and_closes(self) -> None:
+        connected = Client(ClientConfig(server_url=SERVER_URL, namespace=NAMESPACE))
+        await connected.connect()
+        assert connected.is_connected
+        await connected.close()
+        assert not connected.is_connected
+
+    async def test_a_workflow_runs_its_task_and_returns(
+        self, client: Client, task_queue: str
+    ) -> None:
+        handle = await client.start_workflow(
+            "integration.greeting",
+            workflow_id=workflow_id("greeting"),
+            task_queue=task_queue,
+            args=("World",),
         )
+        assert await asyncio.wait_for(handle.result(), RESULT_TIMEOUT) == "Hello, World!"
+        assert await handle.status() == WorkflowStatus.COMPLETED
 
-        client = Client()
-        await client.connect(config)
-
-        assert client.is_connected()
-
-        await client.close()
-        assert not client.is_connected()
-
-    @pytest.mark.asyncio
-    async def test_native_client_connect_invalid_url(self) -> None:
-        """Test that the native client fails when using an invalid URL.
-
-        gRPC connections may be lazy, so connecting can succeed while the first
-        operation fails. Either outcome is accepted.
-        """
-        from orcher._native import Client, ClientConfig
-
-        config = ClientConfig(
-            server_url="http://localhost:99999",  # Invalid port
-            namespace=NAMESPACE,
+    async def test_an_event_reaches_a_waiting_workflow_and_a_query_sees_it(
+        self, client: Client, task_queue: str
+    ) -> None:
+        handle = await client.start_workflow(
+            "integration.approval", workflow_id=workflow_id("approval"), task_queue=task_queue
         )
+        await until_status(handle, WorkflowStatus.RUNNING)
+        assert await handle.query("decisions") == []
+        await handle.send_event("decided", {"approved": True})
+        assert await asyncio.wait_for(handle.result(), RESULT_TIMEOUT) == {"approved": True}
 
-        client = Client()
-
-        # Connecting may succeed because the connection is lazy.
-        try:
-            await client.connect(config)
-            # If it does, the first real operation must fail.
-            with pytest.raises(Exception, match=r".*"):
-                await client.start_workflow(
-                    workflow_id="test",
-                    workflow_type="test",
-                    task_queue="test",
-                )
-        except Exception:
-            # Failing at connect time is also acceptable.
-            pass
-        finally:
-            if client.is_connected():
-                await client.close()
-
-
-class TestNativeClientWorkflow:
-    """Test native client workflow operations."""
-
-    @pytest.fixture
-    async def connected_client(self) -> AsyncGenerator[Client, None]:
-        """Create and connect a client."""
-        from orcher._native import Client, ClientConfig
-
-        config = ClientConfig(
-            server_url=ORCHESTRATOR_URL,
-            namespace=NAMESPACE,
+    async def test_a_cancelled_workflow_ends_cancelled(
+        self, client: Client, task_queue: str
+    ) -> None:
+        handle = await client.start_workflow(
+            "integration.waits-forever", workflow_id=workflow_id("cancel"), task_queue=task_queue
         )
-
-        client = Client()
-        await client.connect(config)
-        yield client
-        await client.close()
-
-    @pytest.mark.asyncio
-    async def test_start_workflow(self, connected_client: Client) -> None:
-        """Test starting a workflow via native client."""
-        workflow_id = f"test-workflow-{uuid.uuid4()}"
-
-        handle = await connected_client.start_workflow(
-            workflow_id=workflow_id,
-            workflow_type="test-workflow",
-            task_queue=TASK_QUEUE,
-            input={"message": "hello"},
-        )
-
-        assert handle is not None
-        assert handle.workflow_id == workflow_id
-
-    @pytest.mark.asyncio
-    async def test_get_workflow_handle(self, connected_client: Client) -> None:
-        """Test getting a handle to an existing workflow."""
-        workflow_id = f"test-workflow-{uuid.uuid4()}"
-
-        await connected_client.start_workflow(
-            workflow_id=workflow_id,
-            workflow_type="test-workflow",
-            task_queue=TASK_QUEUE,
-        )
-
-        handle2 = await connected_client.get_workflow_handle(workflow_id)
-
-        assert handle2 is not None
-        assert handle2.workflow_id == workflow_id
-
-    @pytest.mark.asyncio
-    async def test_workflow_status(self, connected_client: Client) -> None:
-        """Test getting workflow status."""
-        workflow_id = f"test-workflow-{uuid.uuid4()}"
-
-        handle = await connected_client.start_workflow(
-            workflow_id=workflow_id,
-            workflow_type="test-workflow",
-            task_queue=TASK_QUEUE,
-        )
-
-        # No worker is polling the queue, so the workflow stays running.
-        status = await handle.status()
-        assert status is not None
-
-    @pytest.mark.asyncio
-    async def test_cancel_workflow(self, connected_client: Client) -> None:
-        """Test cancelling a workflow."""
-        workflow_id = f"test-workflow-{uuid.uuid4()}"
-
-        handle = await connected_client.start_workflow(
-            workflow_id=workflow_id,
-            workflow_type="test-workflow",
-            task_queue=TASK_QUEUE,
-        )
-
-        # Only the request is checked. The server applies the cancellation
-        # asynchronously, so the status is not asserted here.
+        await until_status(handle, WorkflowStatus.RUNNING)
         await handle.cancel()
+        with pytest.raises(WorkflowError):
+            await asyncio.wait_for(handle.result(), RESULT_TIMEOUT)
+        await until_status(handle, WorkflowStatus.CANCELLED)
 
-    @pytest.mark.asyncio
-    async def test_terminate_workflow(self, connected_client: Client) -> None:
-        """Test terminating a workflow."""
-        workflow_id = f"test-workflow-{uuid.uuid4()}"
-
-        handle = await connected_client.start_workflow(
-            workflow_id=workflow_id,
-            workflow_type="test-workflow",
-            task_queue=TASK_QUEUE,
+    async def test_a_terminated_workflow_ends_terminated(
+        self, client: Client, task_queue: str
+    ) -> None:
+        handle = await client.start_workflow(
+            "integration.waits-forever",
+            workflow_id=workflow_id("terminate"),
+            task_queue=task_queue,
         )
+        await until_status(handle, WorkflowStatus.RUNNING)
+        await handle.terminate("integration test")
+        await until_status(handle, WorkflowStatus.TERMINATED)
 
-        await handle.terminate("test termination")
-
-
-class TestNativeClientEvents:
-    """Test native client event operations."""
-
-    @pytest.fixture
-    async def connected_client(self) -> AsyncGenerator[Client, None]:
-        """Create and connect a client."""
-        from orcher._native import Client, ClientConfig
-
-        config = ClientConfig(
-            server_url=ORCHESTRATOR_URL,
-            namespace=NAMESPACE,
+    async def test_a_workflow_id_in_use_is_refused(self, client: Client, task_queue: str) -> None:
+        taken = workflow_id("taken")
+        handle = await client.start_workflow(
+            "integration.waits-forever", workflow_id=taken, task_queue=task_queue
         )
-
-        client = Client()
-        await client.connect(config)
-        yield client
-        await client.close()
-
-    @pytest.mark.asyncio
-    @pytest.mark.xfail(reason="Server-side: SendEvent not yet implemented")
-    async def test_send_event(self, connected_client: Client) -> None:
-        """Test sending an event to a workflow.
-
-        Marked as an expected failure: the server does not implement
-        SendEvent.
-        """
-        workflow_id = f"test-workflow-{uuid.uuid4()}"
-
-        handle = await connected_client.start_workflow(
-            workflow_id=workflow_id,
-            workflow_type="test-workflow",
-            task_queue=TASK_QUEUE,
-        )
-
-        await handle.send_event("test-event", {"data": "value"})
-
-
-class TestNativeServiceConfig:
-    """Test native service/worker configuration."""
-
-    def test_service_config_creation(self) -> None:
-        """Test creating a ServiceConfig."""
-        from orcher._native import ServiceConfig
-
-        config = ServiceConfig(
-            server_url=ORCHESTRATOR_URL,
-            task_queue=TASK_QUEUE,
-            namespace=NAMESPACE,
-        )
-
-        assert config.server_url == ORCHESTRATOR_URL
-        assert config.task_queue == TASK_QUEUE
-        assert config.namespace == NAMESPACE
-
-    def test_service_config_defaults(self) -> None:
-        """Test ServiceConfig default values."""
-        from orcher._native import ServiceConfig
-
-        config = ServiceConfig(
-            server_url=ORCHESTRATOR_URL,
-            task_queue=TASK_QUEUE,
-        )
-
-        assert config.namespace == "default"
-        assert config.max_concurrent_workflows == 100
-        assert config.max_concurrent_tasks == 100
-
-
-class TestPythonClientIntegration:
-    """Test Python-level client integration with orchestrator.
-
-    These tests use the pure Python Client class which wraps the native client.
-    """
-
-    @pytest.mark.asyncio
-    async def test_client_context_manager(self) -> None:
-        """Test using Client as async context manager."""
-        from orcher import Client, ClientConfig
-
-        config = ClientConfig(server_url=ORCHESTRATOR_URL)
-
-        async with Client(config) as client:
-            assert client.is_connected
-
-    @pytest.mark.asyncio
-    async def test_client_start_workflow(self) -> None:
-        """Test starting a workflow via Python Client."""
-        from orcher import Client, ClientConfig
-
-        config = ClientConfig(server_url=ORCHESTRATOR_URL)
-        workflow_id = f"py-test-workflow-{uuid.uuid4()}"
-
-        async with Client(config) as client:
-            handle = await client.start_workflow(
-                workflow_type="test-workflow",
-                workflow_id=workflow_id,
-                task_queue=TASK_QUEUE,
-                args=({"message": "hello from python"},),
-            )
-
-            assert handle is not None
-            assert handle.workflow_id == workflow_id
-
-
-class TestEndToEndWorkflow:
-    """End-to-end workflow tests with a service (worker).
-
-    These tests start a service and execute a complete workflow. If the
-    workflow does not complete in time, the test is skipped rather than failed.
-    """
-
-    @pytest.mark.asyncio
-    async def test_simple_workflow_execution(self) -> None:
-        """Test a simple workflow execution end-to-end.
-
-        The test starts a service with a registered workflow, starts the
-        workflow through the client, waits for the result and checks it.
-        A timeout or NotImplementedError skips the test instead of failing it.
-        """
-        from orcher import Client, ClientConfig, Service, ServiceConfig, WorkflowContext, workflow
-
-        @workflow(name="greeting-workflow", version="1.0")
-        class GreetingWorkflow:
-            async def run(self, ctx: WorkflowContext, name: str) -> str:
-                return f"Hello, {name}!"
-
-        service_config = ServiceConfig(
-            server_url=ORCHESTRATOR_URL,
-            task_queue=TASK_QUEUE,
-            namespace=NAMESPACE,
-        )
-
-        service = Service(service_config)
-
-        service_task = asyncio.create_task(service.run())
-
         try:
-            # Give the service time to connect
-            await asyncio.sleep(1)
-
-            client_config = ClientConfig(server_url=ORCHESTRATOR_URL)
-            async with Client(client_config) as client:
-                workflow_id = f"e2e-test-{uuid.uuid4()}"
-
-                handle = await client.start_workflow(
-                    workflow_type="greeting-workflow",
-                    workflow_id=workflow_id,
-                    task_queue=TASK_QUEUE,
-                    args=("World",),
+            with pytest.raises(WorkflowError) as raised:
+                await client.start_workflow(
+                    "integration.waits-forever", workflow_id=taken, task_queue=task_queue
                 )
-
-                result = await asyncio.wait_for(
-                    handle.result(),
-                    timeout=10.0,
-                )
-
-                assert result == "Hello, World!"
-
-        except TimeoutError:
-            pytest.skip("Service layer not fully implemented - workflow execution timed out")
-        except NotImplementedError as e:
-            pytest.skip(f"Service layer not fully implemented: {e}")
+            assert raised.value.code == ErrorCode.WORKFLOW_ALREADY_EXISTS
         finally:
-            await service.shutdown()
-            service_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await service_task
+            await handle.terminate("integration test")
 
-
-class TestErrorHandling:
-    """Test error handling in integration scenarios."""
-
-    @pytest.mark.asyncio
-    async def test_workflow_not_found(self) -> None:
-        """Test handling of workflow not found errors."""
-        from orcher._native import Client, ClientConfig
-
-        config = ClientConfig(
-            server_url=ORCHESTRATOR_URL,
-            namespace=NAMESPACE,
-        )
-
-        client = Client()
-        await client.connect(config)
-
-        try:
-            handle = await client.get_workflow_handle("non-existent-workflow-id")
-            # Getting a handle may succeed; operations on it must fail.
-            with pytest.raises(Exception, match=r".*"):
-                await handle.status()
-        finally:
-            await client.close()
-
-    @pytest.mark.asyncio
-    async def test_timeout_handling(self) -> None:
-        """Test handling of timeouts."""
-        from orcher._native import Client, ClientConfig
-
-        config = ClientConfig(
-            server_url=ORCHESTRATOR_URL,
-            namespace=NAMESPACE,
-            timeout_ms=100,  # Very short timeout
-        )
-
-        client = Client()
-        await client.connect(config)
-
-        try:
-            workflow_id = f"timeout-test-{uuid.uuid4()}"
-
-            handle = await client.start_workflow(
-                workflow_id=workflow_id,
-                workflow_type="test-workflow",
-                task_queue=TASK_QUEUE,
-            )
-
-            # No worker is polling the queue, so the result times out.
-            with pytest.raises(Exception, match=r".*"):  # TimeoutError or similar
-                await handle.result(timeout_ms=100)
-        finally:
-            await client.close()
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v", "-x"])
+    async def test_an_unknown_workflow_is_not_found(self, client: Client) -> None:
+        handle = await client.get_workflow(workflow_id("missing"))
+        with pytest.raises(WorkflowError) as raised:
+            await handle.status()
+        assert raised.value.code == ErrorCode.WORKFLOW_NOT_FOUND
