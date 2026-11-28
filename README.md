@@ -421,7 +421,9 @@ environment controls the clock.
 A worker runs at most `max_concurrent_workflows` workflow activations,
 `max_concurrent_tasks` tasks and `max_concurrent_actor_operations` actor
 operations at once (set on the builder), and takes no more work from the
-engine while it is full. It
+engine while it is full. It hosts at most `max_sessions` sessions (10 unless
+set); a session creation that finds no free slot waits until its creation
+timeout, then fails. It
 registers with the engine when it starts, and the engine sees which SDK and
 release it runs.
 

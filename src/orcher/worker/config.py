@@ -82,6 +82,9 @@ class WorkerConfig:
         binary_checksum: Optional binary checksum for versioning
         actor_poller_count: Number of actor polls kept open (default: 4)
         max_concurrent_actor_operations: Maximum concurrent actor operations (default: 100)
+        max_sessions: How many sessions the worker hosts at once (default: 10).
+            A session creation waits for a slot until its creation timeout,
+            then fails.
         organization_id: Optional organization ID, sent as the `X-Organization-Id` header
         api_key: Optional API key, sent as `authorization: Bearer <key>` on every
             request the worker makes, for servers that require one. from_env
@@ -149,6 +152,9 @@ class WorkerConfig:
     actor_poller_count: int = 4
     max_concurrent_actor_operations: int = 100
 
+    # Sessions
+    max_sessions: int = 10
+
     # Multi-tenancy (optional). When set, the worker sends it to the server in
     # the `X-Organization-Id` header, enabling organization-level quotas and
     # billing attribution.
@@ -205,6 +211,9 @@ class WorkerConfig:
         if self.task_poller_count < 1:
             raise ValueError("task_poller_count must be >= 1")
 
+        if self.max_sessions < 1:
+            raise ValueError("max_sessions must be >= 1")
+
         if self.shutdown_grace_time_ms < 0:
             raise ValueError("shutdown_grace_time_ms must be >= 0")
 
@@ -234,6 +243,7 @@ class WorkerConfig:
         - {prefix}SHUTDOWN_GRACE_TIME_MS, {prefix}FORCE_SHUTDOWN_TIMEOUT_MS
         - {prefix}VERSION_ID, {prefix}BINARY_CHECKSUM, {prefix}ORGANIZATION_ID
         - {prefix}API_KEY
+        - {prefix}MAX_SESSIONS
         - {prefix}TLS_CA_CERT_PATH, {prefix}TLS_CLIENT_CERT_PATH, {prefix}TLS_CLIENT_KEY_PATH
 
         Only SERVER_URL and TASK_QUEUE are required.
@@ -284,6 +294,7 @@ class WorkerConfig:
             version_id=_undeclared_if_blank(os.environ.get(f"{prefix}VERSION_ID")),
             binary_checksum=os.environ.get(f"{prefix}BINARY_CHECKSUM"),
             organization_id=os.environ.get(f"{prefix}ORGANIZATION_ID"),
+            max_sessions=int(os.environ.get(f"{prefix}MAX_SESSIONS", "10")),
             # Blank is "no key": an exported-but-empty variable must not send
             # an empty bearer token.
             api_key=_undeclared_if_blank(os.environ.get(f"{prefix}API_KEY")),

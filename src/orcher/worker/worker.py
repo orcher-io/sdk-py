@@ -758,6 +758,7 @@ class Worker:
             "workflow_pollers": config.workflow_poller_count,
             "task_pollers": config.task_poller_count,
             "actor_pollers": config.actor_poller_count,
+            "max_sessions": config.max_sessions,
             "shutdown_grace_ms": config.shutdown_grace_time_ms,
             "sdk_name": SDK_NAME,
             "sdk_version": _package_version(),
