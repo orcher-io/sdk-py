@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import warnings
 from collections.abc import Callable
 from typing import Any, Protocol, TypeVar, cast, overload
 
@@ -52,8 +53,10 @@ def workflow(
         name: Unique name for the workflow. Used for identification.
         version: Version string for the workflow. Defaults to "1.0".
         description: Optional description of the workflow.
-        cron_schedule: Optional cron expression for periodic execution
-            (e.g., "0 9 * * *" for daily at 9am).
+        cron_schedule: Deprecated and ignored: a schedule is not part of a
+            workflow's definition but of a start of it, so nothing sends this
+            to the engine. Pass ``cron_schedule`` to
+            :meth:`orcher.Client.start_workflow` instead.
 
     Returns:
         A decorator that registers the workflow function or class.
@@ -79,6 +82,15 @@ def workflow(
         ...         result = await ctx.execute_task(process_payment, order_id=order_id)
         ...         return {"status": "completed", "result": result}
     """
+
+    if cron_schedule is not None:
+        warnings.warn(
+            "@workflow(cron_schedule=...) is deprecated and has no effect: nothing "
+            "sends it to the engine. Start the workflow on a schedule with "
+            "Client.start_workflow(..., cron_schedule=...) instead",
+            DeprecationWarning,
+            stacklevel=2,
+        )
 
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         if not callable(fn):

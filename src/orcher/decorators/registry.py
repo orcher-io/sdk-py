@@ -47,7 +47,7 @@ class WorkflowMetadata:
         handler: The workflow function or class.
         handler_type: Whether this is a function or class-based handler.
         description: Optional description.
-        cron_schedule: Optional cron expression for periodic execution.
+        cron_schedule: Deprecated and ignored; see the workflow decorator.
         run_method: The ``run`` method, for class-based workflows.
     """
 
