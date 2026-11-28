@@ -596,3 +596,59 @@ def test_unnumbered_resolutions_keep_their_place_in_the_list() -> None:
     ctx = load_activation(to_message(activation_), "ns").context
     assert ctx._resolved_order["work_1"] == 2
     assert ctx._cancel_requested_order == 3
+
+
+# ── what a call answered from history says it called (sdk-core#182) ─────
+
+
+def test_a_step_answered_from_history_says_what_it_called() -> None:
+    # No command says what a satisfied call was for, so the call itself does:
+    # sdk-core compares it with the step the journal recorded, and code that
+    # now calls other work there is not handed that step's outcome.
+    from datetime import timedelta
+
+    from orcher.workflow.context import ReachedStep
+
+    reached = [
+        ReachedStep("task", "task-0", work_type="charge"),
+        ReachedStep("timer", "timer-1", duration=timedelta(minutes=90, milliseconds=500)),
+        ReachedStep("child", "order-7-receipt", work_type="receipt"),
+    ]
+    task_cmd, timer_cmd, child_cmd = (as_dict(c) for c in kernel_commands([], reached))
+    assert task_cmd["run_task"] == {"task_type": "charge"}
+    assert timer_cmd["start_timer"] == {"duration": {"secs": 5400, "nanos": 500_000_000}}
+    assert child_cmd["start_child"] == {
+        "workflow_id": "order-7-receipt",
+        "workflow_type": "receipt",
+    }
+    assert all(c["satisfied"] for c in (task_cmd, timer_cmd, child_cmd))
+
+
+def test_a_reached_step_is_its_kind_and_id() -> None:
+    # What says where a step stands among the issued commands compares steps
+    # as (kind, id); what a step called is not part of which step it is.
+    from orcher.workflow.context import ReachedStep
+
+    step = ReachedStep("task", "task-0", work_type="charge")
+    assert step == ("task", "task-0")
+    assert step in {("task", "task-0")}
+    assert tuple(step) == ("task", "task-0")
+
+
+async def test_a_task_replayed_from_history_is_sent_with_its_type() -> None:
+    worker = make_worker()
+    replay = activation(workflow_type="kernel-flow")
+    replay["resolutions"][0]["started"]["input"] = [payload({"n": 4})]
+    replay["resolutions"].append(
+        resolution(
+            "step",
+            {"outcome": {"value": payload(4), "end": "completed", "attempts": 1}},
+            step_id="kernel-activation-step_1",
+            at_ms=START_MS + 1,
+        )
+    )
+    answer = await answered(worker, replay)
+    satisfied = [c for c in answer["commands"] if c.get("satisfied")]
+    assert [(c["step_id"], c["run_task"]) for c in satisfied] == [
+        ("kernel-activation-step_1", {"task_type": "kernel-activation-step"})
+    ]

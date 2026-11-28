@@ -165,7 +165,7 @@ class SessionContext:
         # A step like any other: one number from the workflow's step counter.
         sequence = self._ctx._next_sequence()
         task_id = self._ctx._step_id("task", sequence, f"{SESSION_COMPLETE_TASK}_{sequence}")
-        self._ctx._reach(task_id)
+        self._ctx._reach(task_id, work_type=SESSION_COMPLETE_TASK)
         if f"task:{task_id}" in self._ctx._cached_results:
             # The journal holds its result: the session was completed on an
             # earlier activation, so it is not completed again.

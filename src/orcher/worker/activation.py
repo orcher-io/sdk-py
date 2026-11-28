@@ -26,14 +26,14 @@ import contextlib
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from google.protobuf import duration_pb2
 
 from orcher._proto import kernel_pb2 as kernel
 from orcher.types import DEFAULT_MAX_ATTEMPTS
-from orcher.workflow.context import WorkflowContext
+from orcher.workflow.context import WorkflowContext, _duration_parts
 from orcher.workflow.info import WorkflowInfo
 from orcher.workflow.sentinels import CHILD_FAILED_SENTINEL, TASK_FAILED_SENTINEL
 
@@ -486,22 +486,31 @@ def _kernel_sequence(kind: str, step_id: str) -> int:
 
 
 def _satisfied(step: tuple[str, str]) -> kernel.Command:
-    """A call answered from history: its kind and id, no payloads."""
+    """A call answered from history: its kind and id and what it called for
+    (the task type, the timer's length, the child's workflow type), which
+    sdk-core compares with what the journal recorded. No payloads."""
     kind, step_id = step
+    work_type = getattr(step, "work_type", None) or ""
     if kind == "timer":
+        length: timedelta | None = getattr(step, "duration", None)
         return kernel.Command(
             seq=_kernel_sequence("timer", step_id),
             satisfied=True,
             step_id=step_id,
-            start_timer=kernel.StartTimer(),
+            start_timer=kernel.StartTimer(
+                duration=_duration(_duration_parts(length)) if length is not None else None
+            ),
         )
     if kind == "child":
-        return kernel.Command(satisfied=True, start_child=kernel.StartChild(workflow_id=step_id))
+        return kernel.Command(
+            satisfied=True,
+            start_child=kernel.StartChild(workflow_id=step_id, workflow_type=work_type),
+        )
     return kernel.Command(
         seq=_kernel_sequence("task", step_id),
         satisfied=True,
         step_id=step_id,
-        run_task=kernel.RunTask(),
+        run_task=kernel.RunTask(task_type=work_type),
     )
 
 
