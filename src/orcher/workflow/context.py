@@ -119,6 +119,28 @@ TInput = TypeVar("TInput")
 TOutput = TypeVar("TOutput")
 
 
+class ReachedStep(tuple[str, str]):
+    """A step the workflow code reached: its kind and id, which it is equal
+    to and hashes as, and what the code called for there (internal)."""
+
+    work_type: str | None
+    duration: timedelta | None
+
+    def __new__(
+        cls,
+        kind: str,
+        step_id: str,
+        *,
+        work_type: str | None = None,
+        duration: timedelta | None = None,
+    ) -> ReachedStep:
+        step = super().__new__(cls, (kind, step_id))
+        step.work_type = work_type
+        # Anything but a timedelta is refused where the timer is started.
+        step.duration = duration if isinstance(duration, timedelta) else None
+        return step
+
+
 class WorkflowContext:
     """Execution context for workflow code.
 
@@ -197,7 +219,7 @@ class WorkflowContext:
         # the steps the journal recorded to tell code that no longer replays
         # the run. Each is held with its kind (task, timer or child), which
         # the kernel protocol names a call answered from history by.
-        self._reached_steps: list[tuple[str, str]] = []
+        self._reached_steps: list[ReachedStep] = []
 
         # The one step counter. Task, timer, child, closure and session ids
         # are derived from it, and each step takes exactly one number whether
@@ -402,10 +424,26 @@ class WorkflowContext:
         worker calls it before the workflow runs)."""
         self._journaled_children = {i for i in workflow_ids if isinstance(i, str) and i}
 
-    def _reach(self, step_id: str, kind: str = "task") -> None:
+    def _reach(
+        self,
+        step_id: str,
+        kind: str = "task",
+        *,
+        work_type: str | None = None,
+        duration: timedelta | None = None,
+    ) -> None:
         """The code reached the step with this id, a ``task``, ``timer`` or
-        ``child``; see ``_take_reached_steps``."""
-        self._reached_steps.append((kind, step_id))
+        ``child``; see ``_take_reached_steps``.
+
+        ``work_type`` (the task type or child workflow type) and ``duration``
+        (a timer's) say what the code called for there. When the journal
+        already answers the step no command says so, and sdk-core compares
+        this with what the journal recorded instead: code that now calls
+        other work at a recorded step is not handed that step's outcome.
+        """
+        self._reached_steps.append(
+            ReachedStep(kind, step_id, work_type=work_type, duration=duration)
+        )
 
     def _take_reached_steps(self) -> list[str]:
         """Take the ids of the steps the code reached this activation (internal).
@@ -417,7 +455,7 @@ class WorkflowContext:
         """
         return [step_id for _, step_id in self._take_reached()]
 
-    def _take_reached(self) -> list[tuple[str, str]]:
+    def _take_reached(self) -> list[ReachedStep]:
         """Take the steps the code reached this activation, each as its kind
         and id, in order (internal)."""
         reached, self._reached_steps = self._reached_steps, []
@@ -530,7 +568,7 @@ class WorkflowContext:
         # already completed. The task name prefix makes the journal readable.
         sequence = self._next_sequence()
         task_id = self._step_id("task", sequence, f"{task_name}_{sequence}")
-        self._reach(task_id)
+        self._reach(task_id, work_type=task_name)
 
         # A journaled result means the task already ran: return it instead of
         # scheduling the task again.
@@ -705,8 +743,7 @@ class WorkflowContext:
             encoded = json.dumps(result).encode("utf-8")
         except (TypeError, ValueError) as e:
             raise TypeError(
-                f"ctx.execute('{step_name}') returned a value that cannot be journaled "
-                f"as JSON: {e}"
+                f"ctx.execute('{step_name}') returned a value that cannot be journaled as JSON: {e}"
             ) from e
         # The shape of sdk-core's RecordStepResultCommand: the result as the
         # bytes of its JSON encoding, the step type as its wire number, and
@@ -780,7 +817,7 @@ class WorkflowContext:
         sequence = self._next_sequence()
         session_id = f"session_{sequence}"
         task_id = self._step_id("task", sequence, f"{SESSION_CREATE_TASK}_{sequence}")
-        self._reach(task_id)
+        self._reach(task_id, work_type=SESSION_CREATE_TASK)
         cache_key = f"task:{task_id}"
         await self._at_wait(
             cache_key in self._cached_results,
@@ -815,13 +852,15 @@ class WorkflowContext:
 
         import json as _json
 
-        input_bytes = _json.dumps({
-            "session_id": input_data.session_id,
-            "creation_timeout_ms": input_data.creation_timeout_ms,
-            "execution_timeout_ms": input_data.execution_timeout_ms,
-            "max_concurrent_tasks": input_data.max_concurrent_tasks,
-            "heartbeat_interval_ms": input_data.heartbeat_interval_ms,
-        }).encode("utf-8")
+        input_bytes = _json.dumps(
+            {
+                "session_id": input_data.session_id,
+                "creation_timeout_ms": input_data.creation_timeout_ms,
+                "execution_timeout_ms": input_data.execution_timeout_ms,
+                "max_concurrent_tasks": input_data.max_concurrent_tasks,
+                "heartbeat_interval_ms": input_data.heartbeat_interval_ms,
+            }
+        ).encode("utf-8")
 
         input_payload = {
             "data": list(input_bytes),
@@ -862,7 +901,7 @@ class WorkflowContext:
         # One number from the step counter on every path.
         sequence = self._next_sequence()
         timer_id = self._step_id("timer", sequence, f"timer_{sequence}")
-        self._reach(timer_id, "timer")
+        self._reach(timer_id, "timer", duration=duration)
 
         # A fired timer is in the journal: the sleep is over.
         cache_key = f"timer:{timer_id}"
@@ -939,7 +978,7 @@ class WorkflowContext:
         sequence = self._next_sequence()
         if workflow_id is None:
             workflow_id = self._default_child_id(sequence)
-        self._reach(workflow_id, "child")
+        self._reach(workflow_id, "child", work_type=workflow_type)
 
         # On replay the worker has injected the child's outcome under
         # child:{id}: return its result, or raise its failure.
@@ -1071,16 +1110,12 @@ class WorkflowContext:
         # Reached on every path, whichever of the event and the deadline wins:
         # the journal holds this timer whenever an earlier activation parked.
         if timer_id is not None:
-            self._reach(timer_id, "timer")
+            self._reach(timer_id, "timer", duration=timeout)
         fired = self._cached_results.get(f"timer:{timer_id}") if timer_id else None
         timer_fired = timer_id is not None and f"timer:{timer_id}" in self._cached_results
         # A fired marker without a journal position is treated as later than
         # any event, so a buffered event still wins.
-        fired_at = (
-            fired.get("fired_at", math.inf)
-            if isinstance(fired, dict)
-            else math.inf
-        )
+        fired_at = fired.get("fired_at", math.inf) if isinstance(fired, dict) else math.inf
 
         # Buffered events from the journal are keyed by event_name, not step_id,
         # and consumed oldest first. Whichever the journal shows first, event or
@@ -1108,11 +1143,7 @@ class WorkflowContext:
         await self._at_wait(
             bool(received_at),
             min(known) if known and len(known) == len(received_at) else None,
-            (
-                min(known_order)
-                if known_order and len(known_order) == len(received_order)
-                else None
-            ),
+            (min(known_order) if known_order and len(known_order) == len(received_order) else None),
         )
         if buffer:
             event_at = positions[0] if positions else -math.inf
@@ -1310,7 +1341,7 @@ class WorkflowContext:
         # step-id scheme the kernel names the timer, not the id given.
         sequence = self._next_sequence()
         timer_id = self._step_id("timer", sequence, timer_id)
-        self._reach(timer_id, "timer")
+        self._reach(timer_id, "timer", duration=duration)
 
         cache_key = f"timer:{timer_id}"
         await self._at_wait(
@@ -1385,7 +1416,7 @@ class WorkflowContext:
         sequence = self._next_sequence()
         if workflow_id is None:
             workflow_id = self._default_child_id(sequence)
-        self._reach(workflow_id, "child")
+        self._reach(workflow_id, "child", work_type=workflow_type)
 
         # On replay the child may already have ended — return a handle
         # without re-emitting the command.
