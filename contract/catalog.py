@@ -844,6 +844,45 @@ async def child_id_changes_on_replay(ctx: WorkflowContext, key: str) -> dict:
     return {"child": child}
 
 
+# --- A task added ahead of a recorded one is held -------------------------------
+
+# Runs of `replay_counted`, by key.
+COUNTED_TASK_RUNS: dict[str, int] = {}
+
+
+@task(name="replay_first")
+async def replay_first(ctx: TaskContext, key: str) -> dict:
+    """The step recorded ahead of the place the code later changes."""
+    return {"first": True}
+
+
+@task(name="replay_added")
+async def replay_added(ctx: TaskContext, key: str) -> dict:
+    """The task the changed code adds: it has no place in the run's journal."""
+    return {"added": True}
+
+
+@task(name="replay_counted", retry=1)
+async def replay_counted(ctx: TaskContext, key: str) -> dict:
+    """The recorded step the added task lands on. Counts its runs."""
+    COUNTED_TASK_RUNS[key] = COUNTED_TASK_RUNS.get(key, 0) + 1
+    return {"counted": True}
+
+
+@workflow(name="task_added_on_replay")
+async def task_added_on_replay(ctx: WorkflowContext, key: str) -> dict:
+    """Run two tasks, and once the second has run, call a third ahead of it:
+    what a deploy that adds a task does to a run already in flight. The added
+    task stands where the journal recorded `replay_counted`, so replaying is
+    deliberately not deterministic."""
+    _record_activation(key)
+    changed = COUNTED_TASK_RUNS.get(key, 0) >= 1
+    first = await ctx.execute_task(replay_first, key=key)
+    added = await ctx.execute_task(replay_added, key=key) if changed else None
+    counted = await ctx.execute_task(replay_counted, key=key)
+    return {"first": first, "added": added, "counted": counted}
+
+
 # --- Falsy values, list inputs and several arguments arrive exactly ------------
 
 _FALSY = {
