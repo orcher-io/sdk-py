@@ -220,6 +220,8 @@ class WorkflowContext:
         # the run. Each is held with its kind (task, timer or child), which
         # the kernel protocol names a call answered from history by.
         self._reached_steps: list[ReachedStep] = []
+        # Why a step last asked to wait in this activation, if one did.
+        self._wait_requested: str | None = None
 
         # The one step counter. Task, timer, child, closure and session ids
         # are derived from it, and each step takes exactly one number whether
@@ -423,6 +425,19 @@ class WorkflowContext:
         """Hold the ids of the children the journal records (internal; the
         worker calls it before the workflow runs)."""
         self._journaled_children = {i for i in workflow_ids if isinstance(i, str) and i}
+
+    def _waiting(self, reason: str) -> BaseException:
+        """The signal a step that has to wait raises, noted on the context.
+
+        The note is how the worker knows a step asked to wait even when the
+        workflow's code caught the signal (a bare ``except:`` does) and went
+        on: a run that returns or fails then is still waiting on that step,
+        whose work is already scheduled.
+        """
+        from orcher.errors import WorkflowSuspendedError
+
+        self._wait_requested = reason
+        return WorkflowSuspendedError(reason)
 
     def _reach(
         self,
@@ -649,9 +664,8 @@ class WorkflowContext:
 
         # Suspend. The native layer schedules the task, and the workflow is
         # replayed once the task completes.
-        from orcher.errors import WorkflowSuspendedError
 
-        raise WorkflowSuspendedError(f"Waiting for task: {task_name}")
+        raise self._waiting(f"Waiting for task: {task_name}")
 
     async def execute(
         self,
@@ -880,9 +894,7 @@ class WorkflowContext:
 
         self._commands.append({"ScheduleTask": schedule_cmd})
 
-        from orcher.errors import WorkflowSuspendedError
-
-        raise WorkflowSuspendedError(f"Creating session '{session_id}'")
+        raise self._waiting(f"Creating session '{session_id}'")
 
     async def sleep(self, duration: timedelta) -> None:
         """Sleep for the specified duration (durable timer).
@@ -930,9 +942,7 @@ class WorkflowContext:
             }
         )
 
-        from orcher.errors import WorkflowSuspendedError
-
-        raise WorkflowSuspendedError(f"Waiting for timer: {timer_id}")
+        raise self._waiting(f"Waiting for timer: {timer_id}")
 
     async def execute_child_workflow(
         self,
@@ -1014,9 +1024,7 @@ class WorkflowContext:
             }
         )
 
-        from orcher.errors import WorkflowSuspendedError
-
-        raise WorkflowSuspendedError(f"Starting child workflow: {workflow_type}")
+        raise self._waiting(f"Starting child workflow: {workflow_type}")
 
     async def _resolve_child(self, workflow_id: str) -> Any:
         """A child's result from the journal: returned, raised if the child
@@ -1028,9 +1036,7 @@ class WorkflowContext:
             self._resolved_order.get(cache_key),
         )
         if cache_key not in self._cached_results:
-            from orcher.errors import WorkflowSuspendedError
-
-            raise WorkflowSuspendedError(f"Waiting for child workflow: {workflow_id}")
+            raise self._waiting(f"Waiting for child workflow: {workflow_id}")
         self._observe(cache_key)
         cached = self._cached_results[cache_key]
         if isinstance(cached, dict) and cached.get(CHILD_FAILED_SENTINEL):
@@ -1207,9 +1213,7 @@ class WorkflowContext:
                 }
             )
 
-        from orcher.errors import WorkflowSuspendedError
-
-        raise WorkflowSuspendedError(f"Waiting for event: {event_name}")
+        raise self._waiting(f"Waiting for event: {event_name}")
 
     def _event_timeout_timer_id(self, event_name: str) -> str:
         n = self._event_timeout_waits.get(event_name, 0) + 1
@@ -1367,9 +1371,7 @@ class WorkflowContext:
             }
         )
 
-        from orcher.errors import WorkflowSuspendedError
-
-        raise WorkflowSuspendedError(f"Waiting for timer: {timer_id}")
+        raise self._waiting(f"Waiting for timer: {timer_id}")
 
     # ── Fire-and-Forget Child Workflows ──────────────────────────────
 
