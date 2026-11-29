@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/orcher-io/sdk-py/compare/v0.5.1...v0.5.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* keep a run waiting on a step whose signal the workflow swallowed ([#116](https://github.com/orcher-io/sdk-py/issues/116)) ([a3d736c](https://github.com/orcher-io/sdk-py/commit/a3d736cff0d2d66b3a4c2b61f49d09ef2acbdd12)), closes [#115](https://github.com/orcher-io/sdk-py/issues/115)
+
 ## [0.5.1](https://github.com/orcher-io/sdk-py/compare/v0.5.0...v0.5.1) (2026-11-29)
 
 
