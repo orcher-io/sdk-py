@@ -442,6 +442,7 @@ async def run_non_determinism_held_scenario(
         observed = {
             "replayed": catalog.ACTIVATIONS.get(key, 0) >= 2,
             "child_runs": catalog.CHILD_RUNS.get(key, 0),
+            "task_runs": catalog.COUNTED_TASK_RUNS.get(key, 0),
         }
         if json_matches(expect.get("observed", {}), observed):
             return True, ""
