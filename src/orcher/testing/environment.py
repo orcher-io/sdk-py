@@ -207,6 +207,9 @@ class TestWorkflowEnvironment:
                     if restart.workflow_type:
                         workflow_class = _registered_workflow(restart.workflow_type)
                     trace.restarts += 1
+                    # A fresh history holds no state: the new execution
+                    # starts with none, as it does on a worker.
+                    trace.state.clear()
                     continue
                 break
 

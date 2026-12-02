@@ -355,3 +355,20 @@ async def test_start_workflow_returns_once_the_workflow_waits() -> None:
     assert await env.query_workflow("ready-1", "ready") is True
     await env.send_event("ready-1", "done")
     await asyncio.wait_for(running, timeout=1)
+
+
+async def test_restart_fresh_starts_the_new_execution_with_no_state() -> None:
+    # A fresh history holds no state, so the new execution reads none, as it
+    # does on a worker; the state it sets is what the environment then reports.
+    @workflow(name="restarts-with-state")
+    async def restarts(ctx: WorkflowContext, round: int) -> dict:
+        seen = ctx.get_state("seen")
+        ctx.set_state("seen", round)
+        if round < 2:
+            ctx.restart_fresh({"round": round + 1})
+        return {"round": round, "seen_before_set": seen}
+
+    env = TestWorkflowEnvironment()
+    result = await env.execute_workflow(restarts, {"round": 1}, started("restarts-state-1"))
+    assert result == {"round": 2, "seen_before_set": None}
+    assert env.get_workflow_state("restarts-state-1") == {"seen": 2}
