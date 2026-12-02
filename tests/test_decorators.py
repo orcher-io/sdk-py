@@ -364,3 +364,25 @@ class TestGlobalRegistry:
         GlobalRegistry.reset()
         assert not registry.has_workflow("reset-test")
         assert registry.workflow_count == 0
+
+
+class TestWorkflowCronSchedule:
+    """A cron schedule belongs to a start of a workflow, not to its definition."""
+
+    def test_cron_schedule_on_the_decorator_says_it_has_no_effect(self) -> None:
+        from orcher import WorkflowContext, workflow
+
+        with pytest.warns(DeprecationWarning, match=r"start_workflow\(.*cron_schedule"):
+
+            @workflow(name="nightly-report", cron_schedule="0 9 * * *")
+            async def nightly(ctx: WorkflowContext) -> None:
+                return None
+
+    def test_a_workflow_without_one_does_not_warn(self, recwarn: pytest.WarningsRecorder) -> None:
+        from orcher import WorkflowContext, workflow
+
+        @workflow(name="on-demand-report")
+        async def on_demand(ctx: WorkflowContext) -> None:
+            return None
+
+        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]

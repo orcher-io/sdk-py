@@ -283,6 +283,16 @@ async def _wait_until_parked(key: str, deadline_secs: float) -> bool:
     return False
 
 
+async def _wait_until_task_pending(handle: Any, deadline_secs: float) -> bool:
+    """Wait until the engine reports a task of the workflow pending, or give up."""
+    until = time.monotonic() + deadline_secs
+    while time.monotonic() < until:
+        if (await handle.describe()).pending_tasks > 0:
+            return True
+        await asyncio.sleep(0.05)
+    return False
+
+
 async def run_event_scenario(
     client: Client, args: argparse.Namespace, sc: dict
 ) -> tuple[bool, str]:
@@ -432,6 +442,7 @@ async def run_non_determinism_held_scenario(
         observed = {
             "replayed": catalog.ACTIVATIONS.get(key, 0) >= 2,
             "child_runs": catalog.CHILD_RUNS.get(key, 0),
+            "task_runs": catalog.COUNTED_TASK_RUNS.get(key, 0),
         }
         if json_matches(expect.get("observed", {}), observed):
             return True, ""
@@ -493,9 +504,15 @@ async def run_cancel_queued_task_scenario(
             with contextlib.suppress(Exception):  # best effort
                 await handle.cancel()
             return False, "the workflow never parked"
-        # Let the engine record the activation that scheduled the task, so the
-        # request comes after it, as it does for a task queued for real.
-        await asyncio.sleep(0.5)
+        # The workflow code has run, but the engine may not have recorded the
+        # task it scheduled yet. Cancel only once it has: a task scheduled
+        # after the request is the workflow's cleanup, which the cancellation
+        # lets run, so cancelling first would make the queued task run and the
+        # scenario fail for a reason of the harness's own (sdk-py#58).
+        if not await _wait_until_task_pending(handle, args.result_timeout_secs):
+            with contextlib.suppress(Exception):  # best effort
+                await handle.cancel()
+            return False, "the engine never recorded the queued task as pending"
         await handle.cancel()
         workers.append(_start_local_worker(args, task_queue, run_tasks=True))
 

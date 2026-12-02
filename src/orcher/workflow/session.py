@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -53,10 +54,25 @@ class SessionOptions:
     """Total session lifetime."""
 
     max_concurrent_tasks: int = 1
-    """Maximum concurrent tasks within the session."""
+    """Deprecated and ignored: the session's worker runs its tasks as it runs
+    any other, up to its ``max_concurrent_tasks``."""
 
     heartbeat_interval: timedelta = field(default_factory=lambda: timedelta(seconds=5))
-    """Heartbeat interval for session liveness detection."""
+    """Deprecated and ignored: a session ends when the workflow completes it,
+    it passes ``execution_timeout``, or its worker stops."""
+
+    def __post_init__(self) -> None:
+        for option, default in (
+            ("max_concurrent_tasks", 1),
+            ("heartbeat_interval", timedelta(seconds=5)),
+        ):
+            if getattr(self, option) != default:
+                warnings.warn(
+                    f"SessionOptions.{option} is deprecated and has no effect: the "
+                    "worker that hosts a session does not read it",
+                    DeprecationWarning,
+                    stacklevel=3,
+                )
 
 
 class SessionState(str, Enum):
@@ -149,7 +165,7 @@ class SessionContext:
         # A step like any other: one number from the workflow's step counter.
         sequence = self._ctx._next_sequence()
         task_id = self._ctx._step_id("task", sequence, f"{SESSION_COMPLETE_TASK}_{sequence}")
-        self._ctx._reach(task_id)
+        self._ctx._reach(task_id, work_type=SESSION_COMPLETE_TASK)
         if f"task:{task_id}" in self._ctx._cached_results:
             # The journal holds its result: the session was completed on an
             # earlier activation, so it is not completed again.

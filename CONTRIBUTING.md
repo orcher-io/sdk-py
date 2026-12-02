@@ -50,7 +50,10 @@ without an engine and compares what it answers with committed expected
 results; a change to what the worker sends shows up there first. See
 [contract/README.md](contract/README.md).
 
-Unit tests do not need an engine. The suite in `contract/` does: it runs a
+Unit tests do not need an engine. The tests that do are skipped unless one is
+running; with an engine listening, run them with
+`ORCHER_INTEGRATION_TESTS=1 ORCHER_SERVER_URL=http://localhost:50051 python -m pytest -rs`.
+The suite in `contract/` also needs one: it runs a
 real worker against a running engine and checks the durable behavior end to
 end. Run it for changes to the worker, the workflow context or the native
 extension. See [contract/README.md](contract/README.md).

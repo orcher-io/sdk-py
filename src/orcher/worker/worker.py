@@ -758,6 +758,7 @@ class Worker:
             "workflow_pollers": config.workflow_poller_count,
             "task_pollers": config.task_poller_count,
             "actor_pollers": config.actor_poller_count,
+            "max_sessions": config.max_sessions,
             "shutdown_grace_ms": config.shutdown_grace_time_ms,
             "sdk_name": SDK_NAME,
             "sdk_version": _package_version(),
@@ -1127,6 +1128,20 @@ class Worker:
                 ictx, workflow_input, run_workflow
             )
 
+            if ctx._wait_requested is not None:
+                # A step asked to wait and the workflow returned anyway: it
+                # caught the signal (a bare `except:` or `except
+                # BaseException` does) or never awaited the step. The step's
+                # work is already scheduled, so the run waits for it instead
+                # of completing over it.
+                logger.warning(
+                    f"Workflow {workflow_id} returned while a step it started is still "
+                    f"waiting ({ctx._wait_requested}). The run waits for the step and the "
+                    "returned value is ignored. Catch `Exception`, not everything, around "
+                    "a step, and await every step the workflow starts."
+                )
+                raise WorkflowSuspendedError(ctx._wait_requested)
+
             duration_ms = (datetime.now() - start_time).total_seconds() * 1000
             exec_info.output_data = result
             exec_info.duration_ms = duration_ms
@@ -1182,6 +1197,27 @@ class Worker:
             )
 
         except Exception as e:
+            if ctx._wait_requested is not None:
+                # A step asked to wait and the workflow then raised: it caught
+                # the signal and raised something else, or a branch beside the
+                # waiting step failed. The wait wins, because the error must
+                # not override work already scheduled; a real failure is
+                # raised again once the step is done.
+                logger.warning(
+                    f"Workflow {workflow_id} raised {type(e).__name__} while a step it "
+                    f"started is still waiting ({ctx._wait_requested}). The step's work is "
+                    "already scheduled, so the run waits for it and the error is not reported."
+                )
+                await ctx._closures_settled()
+                commands = ctx._take_commands()
+                reached = ctx._take_reached()
+                await ctx._replay_updates(every=True)
+                return _WorkflowRun(
+                    commands=commands,
+                    reached=reached,
+                    query_responses=self._answer_queries(queries, ctx),
+                    update_results=await self._answer_updates(updates, ctx),
+                )
             told_and_not_caught = (
                 ctx.is_cancel_requested()
                 and getattr(e, "code", None) == ErrorCode.WORKFLOW_CANCELLED

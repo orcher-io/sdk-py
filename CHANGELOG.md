@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.2](https://github.com/orcher-io/sdk-py/compare/v0.5.1...v0.5.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* keep a run waiting on a step whose signal the workflow swallowed ([#116](https://github.com/orcher-io/sdk-py/issues/116)) ([a3d736c](https://github.com/orcher-io/sdk-py/commit/a3d736cff0d2d66b3a4c2b61f49d09ef2acbdd12)), closes [#115](https://github.com/orcher-io/sdk-py/issues/115)
+
+## [0.5.1](https://github.com/orcher-io/sdk-py/compare/v0.5.0...v0.5.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* configure how many sessions a worker hosts, and say which session options do nothing ([#104](https://github.com/orcher-io/sdk-py/issues/104)) ([b783a34](https://github.com/orcher-io/sdk-py/commit/b783a3417405552f827f0bb953c904810f710c66)), closes [#18](https://github.com/orcher-io/sdk-py/issues/18)
+* say that [@workflow](https://github.com/workflow)(cron_schedule=) has no effect ([#102](https://github.com/orcher-io/sdk-py/issues/102)) ([ad7132c](https://github.com/orcher-io/sdk-py/commit/ad7132cbb8e81e2493a31d8e03530024c4614ca2)), closes [#16](https://github.com/orcher-io/sdk-py/issues/16)
+* say that the worker's binary_checksum has no effect ([#101](https://github.com/orcher-io/sdk-py/issues/101)) ([cb8a1a9](https://github.com/orcher-io/sdk-py/commit/cb8a1a97d93d762345c08bfe1c1edf8b6a8deb8c)), closes [#17](https://github.com/orcher-io/sdk-py/issues/17)
+* say what a call answered from history called ([#110](https://github.com/orcher-io/sdk-py/issues/110)) ([f0031f1](https://github.com/orcher-io/sdk-py/commit/f0031f19510a64bd3d27950b2af241df1f8c5813)), closes [#109](https://github.com/orcher-io/sdk-py/issues/109)
+* take sdk-core 0.23.4, which compares answered calls with the journal ([#112](https://github.com/orcher-io/sdk-py/issues/112)) ([d90d9bc](https://github.com/orcher-io/sdk-py/commit/d90d9bcedad15a5e00f1bb0a53aa8b6597465011)), closes [#111](https://github.com/orcher-io/sdk-py/issues/111)
+
 ## [0.5.0](https://github.com/orcher-io/sdk-py/compare/v0.4.20...v0.5.0) (2026-11-22)
 
 
