@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.3](https://github.com/orcher-io/sdk-py/compare/v0.5.2...v0.5.3) (2026-12-11)
+
+
+### Features
+
+* cover the whole workflow context in the testing environment ([#105](https://github.com/orcher-io/sdk-py/issues/105)) ([e6e5f55](https://github.com/orcher-io/sdk-py/commit/e6e5f557bd261deb09919970cbee0a0c290af278))
+* invoke actor operations through Client.actor ([#103](https://github.com/orcher-io/sdk-py/issues/103)) ([010f4b4](https://github.com/orcher-io/sdk-py/commit/010f4b45b272626a509aed5d5125d7f13d72199e)), closes [#20](https://github.com/orcher-io/sdk-py/issues/20)
+
+
+### Bug Fixes
+
+* take sdk-core 0.23.5, which renews a workflow claim while its activation runs ([#120](https://github.com/orcher-io/sdk-py/issues/120)) ([ea7679a](https://github.com/orcher-io/sdk-py/commit/ea7679a6d9432736ecacbd21eac5be5a315d0edb)), closes [#119](https://github.com/orcher-io/sdk-py/issues/119)
+
 ## [0.5.2](https://github.com/orcher-io/sdk-py/compare/v0.5.1...v0.5.2) (2026-11-29)
 
 
