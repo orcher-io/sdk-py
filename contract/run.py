@@ -23,6 +23,7 @@ import subprocess
 import sys
 import time
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -454,6 +455,53 @@ async def run_non_determinism_held_scenario(
             await handle.terminate("contract: held run checked")
 
 
+async def run_long_activation_scenario(
+    client: Client, args: argparse.Namespace, sc: dict
+) -> tuple[bool, str]:
+    """Start a workflow whose one activation outlasts its task timeout, and
+    check the activation is not handed out again while it runs.
+
+    The workflow is started with a task timeout of ``workflow_task_timeout_ms``.
+    Once it has completed, its result must match ``expect.result``, and what
+    the worker observed (keyed by the ``key`` passed in as input) must match
+    ``expect.observed``: how many times the workflow was activated, and the
+    steps that ran, in order.
+    """
+    expect = sc["expect"]
+    if expect.get("status") != "completed":
+        return False, f"unknown expected status '{expect.get('status')}' for a long activation"
+    key = f"conf-{uuid.uuid4()}"
+    scenario_input = sc.get("input", {})
+    payload = {**(scenario_input if isinstance(scenario_input, dict) else {}), "key": key}
+    handle = await client.start_workflow(
+        sc["workflow"],
+        task_queue=args.task_queue,
+        args=(payload,),
+        task_timeout=timedelta(milliseconds=sc["workflow_task_timeout_ms"]),
+    )
+
+    def observed() -> dict:
+        return {
+            "activations": catalog.ACTIVATIONS.get(key, 0),
+            "steps_run": catalog.STEPS_RUN.get(key, []),
+        }
+
+    try:
+        result = await handle.result(timeout=args.result_timeout_secs)
+    except Exception as e:
+        # A run handed out again and again never completes: say what ran.
+        return False, f"expected completion but got: {e} (observed: {observed()})"
+    if not json_matches(expect.get("result", {}), result):
+        return False, (
+            f"result mismatch\n    expected: {expect.get('result')}\n    actual:   {result}"
+        )
+    if json_matches(expect.get("observed", {}), observed()):
+        return True, ""
+    return False, (
+        f"observed mismatch\n    expected: {expect.get('observed')}\n    actual:   {observed()}"
+    )
+
+
 def _start_local_worker(
     args: argparse.Namespace, task_queue: str, run_tasks: bool
 ) -> tuple[Worker, asyncio.Task[None]]:
@@ -823,6 +871,9 @@ async def main() -> None:
             label = sc["workflow"]
         elif kind == "non_determinism_held":
             ok, msg = await run_non_determinism_held_scenario(client, args, sc)
+            label = sc["workflow"]
+        elif kind == "long_activation":
+            ok, msg = await run_long_activation_scenario(client, args, sc)
             label = sc["workflow"]
         elif kind == "engine_restart":
             ok, msg = await run_engine_restart_scenario(client, args, sc)
