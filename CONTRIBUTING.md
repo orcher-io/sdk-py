@@ -66,6 +66,10 @@ extension. See [contract/README.md](contract/README.md).
   (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`, `chore:`). Releases
   and the changelog are generated from them.
 - Update docstrings and the README when you change public behavior.
+- Agent attribution is not accepted: a commit or pull request description that
+  credits a coding agent, through a co-author trailer, an agent's bot account
+  as author or committer, or a "Generated with" footer, fails the
+  `agent-attribution` check.
 
 ## License
 
