@@ -883,6 +883,30 @@ async def task_added_on_replay(ctx: WorkflowContext, key: str) -> dict:
     return {"first": first, "added": added, "counted": counted}
 
 
+# --- An activation longer than the task timeout runs once ----------------------
+
+# The steps of `long_activation` that ran, by key, each appended as it ran.
+STEPS_RUN: dict[str, list[int]] = {}
+
+
+@workflow(name="long_activation")
+async def long_activation(ctx: WorkflowContext, key: str, steps: int, step_ms: int) -> dict:
+    """Run `steps` inline steps of `step_ms` each, one after another in a
+    single activation, so the activation lasts longer than a task timeout
+    shorter than their sum. Each step appends its number to the run's list
+    when it runs."""
+    _record_activation(key)
+    for i in range(steps):
+
+        async def step(i: int = i) -> int:
+            await asyncio.sleep(step_ms / 1000)
+            STEPS_RUN.setdefault(key, []).append(i)
+            return i
+
+        await ctx.execute("long_step", step)
+    return {"steps": steps}
+
+
 # --- Falsy values, list inputs and several arguments arrive exactly ------------
 
 _FALSY = {
