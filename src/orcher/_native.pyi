@@ -307,10 +307,21 @@ class WorkerHost:
         self, actor_name: str, key: str, state_key: str, execution_id: str
     ) -> bytes | None: ...
     async def actor_set_state(
-        self, actor_name: str, key: str, state_key: str, value: bytes, execution_id: str
+        self,
+        actor_name: str,
+        key: str,
+        state_key: str,
+        value: bytes,
+        execution_id: str,
+        operation_id: str = "",
     ) -> None: ...
     async def actor_delete_state(
-        self, actor_name: str, key: str, state_key: str, execution_id: str
+        self,
+        actor_name: str,
+        key: str,
+        state_key: str,
+        execution_id: str,
+        operation_id: str = "",
     ) -> bool: ...
     async def actor_list_state_keys(
         self, actor_name: str, key: str, execution_id: str, prefix: str

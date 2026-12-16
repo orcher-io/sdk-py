@@ -407,9 +407,13 @@ impl PyWorkerHost {
         })
     }
 
-    /// `actor_set_state(actor_name, key, state_key, value, execution_id) -> Awaitable[None]`
+    /// `actor_set_state(actor_name, key, state_key, value, execution_id, operation_id="") -> Awaitable[None]`
     ///
-    /// Writes one key of an actor's state.
+    /// Writes one key of an actor's state, on behalf of operation
+    /// `operation_id` (empty outside an operation): the engine refuses a
+    /// write from an operation it is no longer running on the instance.
+    #[pyo3(signature = (actor_name, key, state_key, value, execution_id, operation_id = String::new()))]
+    #[allow(clippy::too_many_arguments)]
     fn actor_set_state<'py>(
         &self,
         py: Python<'py>,
@@ -418,10 +422,12 @@ impl PyWorkerHost {
         state_key: String,
         value: Vec<u8>,
         execution_id: String,
+        operation_id: String,
     ) -> PyResult<Bound<'py, PyAny>> {
         let host = self.host.clone();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let scope = StateScope::new(actor_name, key, execution_id);
+            let scope =
+                StateScope::new(actor_name, key, execution_id).with_operation_id(operation_id);
             host.set_actor_state(&scope, &state_key, value, None)
                 .await
                 .map(|_version| ())
@@ -429,9 +435,12 @@ impl PyWorkerHost {
         })
     }
 
-    /// `actor_delete_state(actor_name, key, state_key, execution_id) -> Awaitable[bool]`
+    /// `actor_delete_state(actor_name, key, state_key, execution_id, operation_id="") -> Awaitable[bool]`
     ///
-    /// Deletes one key of an actor's state; resolves whether it was set.
+    /// Deletes one key of an actor's state, on behalf of operation
+    /// `operation_id` as `actor_set_state` writes; resolves whether it was
+    /// set.
+    #[pyo3(signature = (actor_name, key, state_key, execution_id, operation_id = String::new()))]
     fn actor_delete_state<'py>(
         &self,
         py: Python<'py>,
@@ -439,10 +448,12 @@ impl PyWorkerHost {
         key: String,
         state_key: String,
         execution_id: String,
+        operation_id: String,
     ) -> PyResult<Bound<'py, PyAny>> {
         let host = self.host.clone();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let scope = StateScope::new(actor_name, key, execution_id);
+            let scope =
+                StateScope::new(actor_name, key, execution_id).with_operation_id(operation_id);
             host.delete_actor_state(&scope, &state_key)
                 .await
                 .map_err(|e| host_error("deleting actor state", e))
