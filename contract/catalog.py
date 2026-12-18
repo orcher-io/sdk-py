@@ -1,9 +1,10 @@
 """The contract workflow and task catalog for the Python SDK.
 
 It matches the Rust and TypeScript catalogs: the same workflow and task names
-and the same JSON result shapes, so one ``scenarios.json`` drives every SDK's
-worker. Each workflow returns a JSON result describing the durable behavior it
-observed. The harness asserts only on that client-observable outcome.
+and the same JSON result shapes, so sdk-core's ``verify/scenarios.json``
+drives every SDK's worker. Each workflow returns a JSON result describing the
+durable behavior it observed. The harness asserts only on that
+client-observable outcome.
 """
 
 from __future__ import annotations

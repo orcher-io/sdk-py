@@ -5,25 +5,32 @@ runs against a real engine. It catches what unit tests, type checks and builds
 cannot: a worker that silently runs nothing, reports a task failure wrongly, or
 ignores an option.
 
-The suite is shared across the Orcher SDKs. `scenarios.json` is a
-language-independent contract, and the workflow catalog uses the same names in
-the Rust, Python and TypeScript SDKs, so the same scenarios drive every worker.
+The suite is shared across the Orcher SDKs. The scenarios and their judgement
+are sdk-core's: `verify/scenarios.json` in sdk-core holds every scenario, and
+orcher-verify (sdk-core's `verify/`) runs them against this SDK's worker. The
+workflow catalog uses the same names in the Rust, Python and TypeScript SDKs,
+so one catalog and one judge check every worker.
 
 ## Layout
 
-- `scenarios.json` — the shared contract. Each scenario names a catalog
-  workflow, an `input`, and the `expect`ed terminal `status` and `result`.
-  Matching is structural: a scenario asserts only the fields it lists, so
-  SDK-specific extra fields are ignored. A scenario with `result_exact` set
-  asserts the whole result instead, a boolean never matching a number.
-- `catalog.py` — the workflows and tasks this worker serves. Each workflow
-  returns a JSON result describing the durable behavior it observed.
-- `run.py` — the driver. It starts the worker, runs every scenario against the
-  engine, checks the results, and exits non-zero on any failure.
+- `catalog.py` — the workflows and tasks this worker serves, by the names
+  `verify/scenarios.json` uses. Each workflow returns a JSON result
+  describing the durable behavior it observed.
+- `run.py` — the driver. It starts the worker, has orcher-verify run the
+  shared scenarios against it, then runs the scenarios orcher-verify skips
+  because they need workers of this harness's own, and checks the worker's
+  wire metrics. It exits non-zero on any failure.
+- `harness-scenarios.json` — those harness-only scenarios
+  (`cancel_queued_task`, `worker_crash`), copied from sdk-core's file.
+- `orcher-verify.rev` — the sdk-core commit orcher-verify is installed from.
 - `long_wait.py` — a standalone check that runs on its own because it takes
   over a minute (see below).
 - `replay_check.py` — an engine-free replay of recorded activations against
   committed expected results (`replay/`), described below.
+
+To add a scenario, add it to sdk-core's `verify/scenarios.json`, add its
+workflow to `catalog.py` and the other SDKs' catalogs, and move
+`orcher-verify.rev` to the sdk-core commit that has it.
 
 ## Running
 
@@ -63,9 +70,13 @@ Then, with the native module built (`maturin develop` or `pip install -e .`):
 
 ```bash
 ./contract/run.sh
-# or directly:
-PYTHONPATH=src:contract python contract/run.py --server-url http://localhost:50051
 ```
+
+`run.sh` installs orcher-verify from sdk-core at the commit
+`orcher-verify.rev` names, under `ORCHER_VERIFY_ROOT` (default
+`~/.cache/orcher-verify`), the first time it runs; it needs cargo, which
+building the native module already does. Set `ORCHER_VERIFY` to an
+orcher-verify binary to use that one instead.
 
 ### Long-wait check
 
@@ -74,7 +85,7 @@ longer than the server's default 60-second wait. The client must send its own
 deadline; without one, the server applies its default and the call fails while
 the workflow is still healthy and running.
 
-It is not part of `scenarios.json` because the workflow has to outlive the
+It is not one of the contract scenarios because the workflow has to outlive the
 server's default window to prove anything, so a real run takes over a minute:
 
 ```bash
