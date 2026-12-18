@@ -19,6 +19,7 @@ native = pytest.importorskip("orcher._native")
 def test_every_report_takes_the_arguments_the_worker_passes() -> None:
     host = native.WorkerHost
     inspect.signature(host.complete_activation).bind(object(), b"answer")
+    inspect.signature(host.checkpoint_activation).bind(object(), b"progress")
     inspect.signature(host.complete_task).bind(object(), b"outcome")
     inspect.signature(host.complete_actor_operation).bind(object(), b"result")
 

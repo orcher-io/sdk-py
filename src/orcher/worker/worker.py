@@ -946,7 +946,7 @@ class Worker:
         run_id = activation.run.run_id
         try:
             self._stats.workflows_in_progress += 1
-            answer = await self.run_activation(activation)
+            answer = await self.run_activation(activation, host=self._get_host())
             await self._get_host().complete_activation(answer.SerializeToString())
             self._stats.workflows_executed += 1
             logger.debug(f"Answered workflow activation: {run_id}")
@@ -1008,7 +1008,7 @@ class Worker:
             self._stats.tasks_in_progress -= 1
 
     async def run_activation(
-        self, activation: kernel_pb2.RunActivation
+        self, activation: kernel_pb2.RunActivation, host: Any = None
     ) -> kernel_pb2.RunActivationResult:
         """Run a workflow activation as the kernel protocol carries it.
 
@@ -1020,6 +1020,10 @@ class Worker:
         answered. A workflow that raised answers its failure; an activation
         this SDK cannot process answers a protocol error, which hands it back
         to the engine.
+
+        With ``host``, the worker host running the activation, the calls made
+        so far are handed to it whenever a closure finishes, so the engine
+        records the closure's result before the activation ends.
         """
         activation_id = activation.activation_id
         try:
@@ -1027,6 +1031,10 @@ class Worker:
         except ProtocolRefusalError as refusal:
             logger.error(f"Cannot run the workflow activation: {refusal}")
             return protocol_error(activation_id, str(refusal), refusal.kind)
+        if host is not None:
+            loaded.context._on_step_finished = lambda ctx: _hand_over_calls(
+                host, activation_id, ctx
+            )
 
         if loaded.workflow_type not in self._workflow_handlers:
             return answer_activation(
@@ -1784,3 +1792,20 @@ class Worker:
                 self._run_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await self._run_task
+
+
+def _hand_over_calls(host: Any, activation_id: bytes, ctx: Any) -> None:
+    """Hand the worker host the calls ``ctx``'s code has made so far, so the
+    results of the closures among them are recorded at once. Nothing is lost
+    when it cannot be done: the activation's answer carries every call."""
+    so_far = answer_activation(
+        activation_id,
+        commands=ctx._commands_so_far(),
+        reached=ctx._reached_so_far(),
+    )
+    if so_far.WhichOneof("outcome") != "commands":
+        return
+    try:
+        host.checkpoint_activation(so_far.SerializeToString())
+    except Exception as e:
+        logger.debug(f"The calls made so far were not handed over: {e}")
