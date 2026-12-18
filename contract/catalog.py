@@ -610,6 +610,39 @@ async def outlive_heartbeat_timeout(ctx: WorkflowContext, sleep_secs: int) -> di
     return await ctx.execute_task(sleep_past_heartbeat_timeout, sleep_secs=sleep_secs)
 
 
+@task(name="report_progress")
+async def report_progress(ctx: TaskContext, beats: int, interval_ms: int) -> dict:
+    """Heartbeat ``{done, of}`` from the task's own code ``beats`` times,
+    ``interval_ms`` apart, then report how many of those calls succeeded and
+    how many times the task has run for its workflow.
+
+    It sleeps after each heartbeat, the last one included, so the last
+    details are sent before it returns."""
+    runs = _RUNS[ctx.info.workflow_id] = _RUNS.get(ctx.info.workflow_id, 0) + 1
+    beats_sent = 0
+    for done in range(1, beats + 1):
+        await ctx.heartbeat({"done": done, "of": beats})
+        beats_sent += 1
+        await asyncio.sleep(interval_ms / 1000)
+    hb = ctx.heartbeat_timeout
+    return {
+        "runs": runs,
+        "beats_sent": beats_sent,
+        "heartbeat_timeout_secs": round(hb.total_seconds()) if hb else None,
+    }
+
+
+@workflow(name="heartbeat_from_code")
+async def heartbeat_from_code(ctx: WorkflowContext, beats: int, interval_ms: int) -> dict:
+    """Run a task that heartbeats from its own code past a 2-second heartbeat timeout."""
+    return await ctx.execute_task(
+        report_progress,
+        beats=beats,
+        interval_ms=interval_ms,
+        heartbeat_timeout=timedelta(seconds=2),
+    )
+
+
 @task(name="exit_if_worker_doomed", retry=3)
 async def exit_if_worker_doomed(ctx: TaskContext) -> dict:
     """Kill the worker process if ``ORCHER_CONTRACT_DOOMED_WORKER`` is set.
