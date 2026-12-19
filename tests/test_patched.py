@@ -15,7 +15,7 @@ import pytest
 
 from orcher._proto import kernel_pb2 as kernel
 from orcher.errors import WorkflowSuspendedError
-from orcher.worker.activation import kernel_commands, load_activation
+from orcher.worker.activation import continue_activation, kernel_commands, load_activation
 from orcher.workflow.context import ReachedStep, WorkflowContext
 from tests.support.messages import message as to_message
 from tests.test_kernel_step_ids import START_MS, activation, payload, step
@@ -92,6 +92,27 @@ async def test_a_run_at_the_end_of_its_history_takes_the_patch() -> None:
         (1, "value value-1", True),
         (2, "patch fraud-check=True", False),
     ]
+
+
+async def test_a_held_run_places_the_patch_after_the_steps_of_its_earlier_activations() -> None:
+    # The worker holds the run's code between activations (live runs): its
+    # first activation issued task-0, and the continuation carries its outcome.
+    ctx = loaded({})
+    with pytest.raises(WorkflowSuspendedError):
+        await ctx.execute_task(step, n=1)
+    ctx._take_reached()
+    continuation = to_message(activation(settled("task-0", 1)))
+    continuation.continues = True
+    # Only the outcomes after the last one the code was given.
+    kept = [r for r in continuation.resolutions if r.WhichOneof("what") != "started"]
+    del continuation.resolutions[:]
+    continuation.resolutions.extend(kept)
+    continuation.recorded_steps.append("task-0")
+    continue_activation(continuation, ctx)
+    # The code has issued every step the history records: sdk-core counts the
+    # held calls put ahead of the answer, and so does the SDK.
+    assert ctx.patched("fraud-check")
+    assert (1, "patch fraud-check=True", False) in shown(ctx)
 
 
 def test_a_recorded_marker_answers_true() -> None:

@@ -82,6 +82,9 @@ class WorkerBuilder:
         self._task_poller_count: int = 4
         self._shutdown_grace_time_ms: int = 30000
         self._force_shutdown_timeout_ms: int = 60000
+        # Read from the environment like ORCHER_VERSION_ID, so a deployment
+        # turns live runs on whether the worker is built here or by from_env.
+        self._max_live_runs: int = int(os.environ.get("ORCHER_MAX_LIVE_RUNS") or "0")
         # Default from the environment, matching WorkerConfig.from_env and the
         # other SDKs. The release id usually comes from CI, so ORCHER_VERSION_ID
         # must work whether the worker is built here or by from_env. An
@@ -288,6 +291,20 @@ class WorkerBuilder:
             Builder instance for chaining
         """
         self._max_sessions = max_count
+        return self
+
+    def max_live_runs(self, max_count: int) -> WorkerBuilder:
+        """Set how many workflow runs the worker keeps suspended between
+        activations (default: 0, none; ``ORCHER_MAX_LIVE_RUNS`` when set). See
+        ``WorkerConfig.max_live_runs``.
+
+        Args:
+            max_count: Maximum runs held
+
+        Returns:
+            Builder instance for chaining
+        """
+        self._max_live_runs = max_count
         return self
 
     def shutdown_grace_time(self, timeout: timedelta | int) -> WorkerBuilder:
@@ -698,6 +715,7 @@ class WorkerBuilder:
             "actor_poller_count": self._actor_poller_count,
             "max_concurrent_actor_operations": self._max_concurrent_actor_operations,
             "max_sessions": self._max_sessions,
+            "max_live_runs": self._max_live_runs,
         }
 
         if self._identity:

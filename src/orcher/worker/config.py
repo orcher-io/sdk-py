@@ -83,6 +83,13 @@ class WorkerConfig:
         task_poll_interval_ms: Deprecated and ignored, as workflow_poll_interval_ms
         workflow_poller_count: Number of workflow polls kept open (default: 4)
         task_poller_count: Number of task polls kept open (default: 4)
+        max_live_runs: How many workflow runs the worker keeps suspended
+            between activations (default: 0, none). A run it keeps moves on
+            from where its code waited when its next outcome comes, rather than
+            running again from the start, so an activation costs the same
+            however long the run's history. A run not kept (a new worker, one
+            the worker dropped as the least recently activated) runs from the
+            start as before. from_env reads it from {prefix}MAX_LIVE_RUNS.
         shutdown_grace_time_ms: How long a stopping worker gives the work it is
             running to finish, in milliseconds (default: 30000). Workflow
             activations still unfinished after it are handed back to the
@@ -153,6 +160,9 @@ class WorkerConfig:
     task_poll_interval_ms: int = 100
     workflow_poller_count: int = 4
     task_poller_count: int = 4
+
+    # Runs kept suspended between activations; 0 keeps none.
+    max_live_runs: int = 0
 
     # Shutdown configuration
     shutdown_grace_time_ms: int = 30000
@@ -231,6 +241,9 @@ class WorkerConfig:
         if self.shutdown_grace_time_ms < 0:
             raise ValueError("shutdown_grace_time_ms must be >= 0")
 
+        if self.max_live_runs < 0:
+            raise ValueError("max_live_runs must be >= 0")
+
         if self.force_shutdown_timeout_ms < 0:
             raise ValueError("force_shutdown_timeout_ms must be >= 0")
 
@@ -302,6 +315,7 @@ class WorkerConfig:
             workflow_poller_count=int(os.environ.get(f"{prefix}WORKFLOW_POLLER_COUNT", "4")),
             task_poller_count=int(os.environ.get(f"{prefix}TASK_POLLER_COUNT", "4")),
             shutdown_grace_time_ms=int(os.environ.get(f"{prefix}SHUTDOWN_GRACE_TIME_MS", "30000")),
+            max_live_runs=int(os.environ.get(f"{prefix}MAX_LIVE_RUNS", "0")),
             force_shutdown_timeout_ms=int(
                 os.environ.get(f"{prefix}FORCE_SHUTDOWN_TIMEOUT_MS", "60000")
             ),

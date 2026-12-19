@@ -16,6 +16,7 @@ issued, the closure results it journaled, the sends and cancellations it made.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -61,10 +62,17 @@ class FakeEngine:
         run_id: str = "run-1",
         start_ms: int = START_MS,
         worker: Worker | None = None,
+        live_runs: int | None = None,
     ) -> None:
+        if live_runs is None:
+            # Every test that drives a run through this engine runs with live
+            # runs on as well: ORCHER_TEST_LIVE_RUNS=16 pytest.
+            live_runs = int(os.environ.get("ORCHER_TEST_LIVE_RUNS", "0"))
         metadata = workflow_fn.__orcher_workflow__
         self.worker = worker or Worker(
-            WorkerConfig(server_url="http://localhost:50051", task_queue="q")
+            WorkerConfig(
+                server_url="http://localhost:50051", task_queue="q", max_live_runs=live_runs
+            )
         )
         self.worker._workflow_handlers[metadata.name] = metadata
         self.workflow_type = metadata.name
@@ -87,6 +95,15 @@ class FakeEngine:
         self.completed: Any = None
         self.is_completed = False
         self.failure: dict[str, Any] | None = None
+        # As sdk-core keeps them for a run the worker holds (live runs): the
+        # calls of the run's earlier activations, and the sequence of the last
+        # outcome its code was given; None while the worker holds no run.
+        self.held_calls: list[Any] | None = None
+        self.held_last = 0
+        self.held_last_resolution: dict[str, Any] | None = None
+        # Whether each activation went out as a continuation, and whether the
+        # worker took it as one.
+        self.continued: list[bool] = []
 
     # ── time and journal ────────────────────────────────────────────────
 
@@ -222,6 +239,8 @@ class FakeEngine:
                     "child",
                     child_ended(a, "timed_out", "Child workflow timed out"),
                 )
+        for sequence, resolution in enumerate(resolutions, start=1):
+            resolution["sequence"] = sequence
         return {
             "activation_id": list(f"{self.run_id}:{len(self.activations)}".encode()),
             "run": {
@@ -244,7 +263,7 @@ class FakeEngine:
         recorded that the code did not reach, while it issues new work or
         ends the workflow.
         """
-        answer = await self.worker.run_activation(message(self.activation()))
+        answer = await self._answer(self.activation())
         result = self._with_core(answer.SerializeToString())
         self._check_left_behind(result)
         activation = Activation(result=result, commands=list(result["commands"]))
@@ -254,6 +273,71 @@ class FakeEngine:
             self._apply(command, activation)
         self.activations.append(activation)
         return activation
+
+    async def _answer(self, full: dict[str, Any]) -> Any:
+        """The worker's answer to ``full``, sent as sdk-core sends it: as a
+        continuation of the run the worker holds, if it holds it, with the
+        calls of earlier activations put ahead of the answer."""
+        from orcher._proto import kernel_pb2 as kernel
+
+        earlier = self.held_calls
+        # sdk-core resumes only after an outcome still where it was: one
+        # journaled earlier than the code's last moves it, and the run is sent
+        # whole.
+        last_now = next(
+            (r for r in full["resolutions"] if r["sequence"] == self.held_last), None
+        )
+        if last_now != self.held_last_resolution:
+            earlier = None
+        if earlier is not None:
+            last = self.held_last
+            continuation = dict(
+                full,
+                resolutions=[r for r in full["resolutions"] if r["sequence"] > last],
+                continues=True,
+                resumes_after=last,
+            )
+            answer = await self.worker.run_activation(message(continuation))
+            not_held = (
+                answer.WhichOneof("outcome") == "protocol_error"
+                and answer.protocol_error.kind == kernel.PROTOCOL_ERROR_KIND_RUN_NOT_HELD
+            )
+            self.continued.append(not not_held)
+            if not_held:
+                earlier = None
+                answer = await self.worker.run_activation(message(full))
+        else:
+            self.continued.append(False)
+            answer = await self.worker.run_activation(message(full))
+        if earlier is not None:
+            outcome = answer.WhichOneof("outcome")
+            calls = (
+                answer.commands.commands
+                if outcome == "commands"
+                else answer.calls_before_failure.commands
+            )
+            now = list(calls)
+            del calls[:]
+            calls.extend(earlier)
+            calls.extend(now)
+        # What sdk-core keeps of the run, from the answer it was sent.
+        ends = ("complete_run", "fail_run", "end_cancelled", "restart_fresh")
+        if (
+            self.worker._live_runs is not None
+            and answer.WhichOneof("outcome") == "commands"
+            and not any(c.WhichOneof("what") in ends for c in answer.commands.commands)
+        ):
+            self.held_calls = []
+            for call in answer.commands.commands:
+                kept = kernel.Command()
+                kept.CopyFrom(call)
+                kept.satisfied = True
+                self.held_calls.append(kept)
+            self.held_last = max(r["sequence"] for r in full["resolutions"])
+            self.held_last_resolution = full["resolutions"][-1]
+        else:
+            self.held_calls = None
+        return answer
 
     def _with_core(self, answer: bytes) -> dict[str, Any]:
         """The encoded answer as the kernel turns it into what the workflow
