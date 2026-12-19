@@ -50,12 +50,17 @@ class ActorStateClient:
         config: ActorStateClientConfig | None = None,
         *,
         bridge: Any | None = None,
+        operation_id: str = "",
         _mock_backend: MockStateBackend | None = None,
     ) -> None:
         self._config = config or ActorStateClientConfig(
             server_url=server_url or "http://localhost:50051",
         )
         self._bridge = bridge
+        # The operation this client writes for, named on every write so the
+        # engine owning the instance can refuse one from an operation it is
+        # no longer running there; empty outside an operation.
+        self._operation_id = operation_id
         self._mock = _mock_backend
 
     @classmethod
@@ -123,6 +128,7 @@ class ActorStateClient:
                 state_key=state_key,
                 value=raw,
                 execution_id=execution_id,
+                operation_id=self._operation_id,
             )
             return
 
@@ -147,6 +153,7 @@ class ActorStateClient:
                 key=key,
                 state_key=state_key,
                 execution_id=execution_id,
+                operation_id=self._operation_id,
             )
             return bool(result)
 

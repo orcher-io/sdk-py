@@ -1648,6 +1648,7 @@ class Worker:
             state_client = ActorStateClient(
                 server_url=self._config.server_url,
                 bridge=self._host,
+                operation_id=request.get("operation_id", ""),
             )
         else:
             state_client = ActorStateClient.new_mock()

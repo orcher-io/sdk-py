@@ -36,10 +36,16 @@ def test_the_actor_state_calls_take_what_the_state_client_passes() -> None:
         object(), actor_name="a", key="k", state_key="s", execution_id="e"
     )
     inspect.signature(host.actor_set_state).bind(
-        object(), actor_name="a", key="k", state_key="s", value=b"1", execution_id="e"
+        object(),
+        actor_name="a",
+        key="k",
+        state_key="s",
+        value=b"1",
+        execution_id="e",
+        operation_id="o",
     )
     inspect.signature(host.actor_delete_state).bind(
-        object(), actor_name="a", key="k", state_key="s", execution_id="e"
+        object(), actor_name="a", key="k", state_key="s", execution_id="e", operation_id="o"
     )
     inspect.signature(host.actor_list_state_keys).bind(
         object(), actor_name="a", key="k", execution_id="e", prefix=""
