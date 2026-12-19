@@ -117,6 +117,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     // Worker
     m.add_class::<host::PyWorkerHost>()?;
+    m.add_class::<host::Ready>()?;
 
     // Payload encryption and compression
     m.add_class::<seal::PyPayloadSeal>()?;
