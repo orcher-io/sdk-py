@@ -244,6 +244,9 @@ class WorkflowContext:
         # with its first answer.
         self._values_run: set[str] = set()
         self._patch_answers: dict[str, bool] = {}
+        # A verify activation (a release check's): the code is replayed against
+        # the history and runs nothing it does not record.
+        self._verify = False
         # Why a step last asked to wait in this activation, if one did.
         self._wait_requested: str | None = None
         # Set while the worker holds the run between activations (live runs,
@@ -866,6 +869,12 @@ class WorkflowContext:
             cached = self._cached_results[cache_key]
             _raise_if_task_failed(cached, step_id, step_name, "Step failed")
             return cached  # type: ignore[no-any-return]
+
+        if self._verify:
+            # A release check replays the code and runs nothing: a closure
+            # whose value the history does not record waits here instead,
+            # issuing nothing.
+            raise self._waiting(f"closure '{step_name}' is not run when verifying a release")
 
         self._values_run.add(step_id)
         # The run is its own asyncio task, held until it settles: a closure

@@ -775,6 +775,10 @@ class Worker:
             "max_sessions": config.max_sessions,
             "shutdown_grace_ms": config.shutdown_grace_time_ms,
             "max_live_runs": config.max_live_runs,
+            # This SDK runs no closure the history does not record when an
+            # activation is a release check's, so the worker can take part in
+            # checks of its release.
+            "verify_activations": True,
             "sdk_name": SDK_NAME,
             "sdk_version": _package_version(),
         }
@@ -1082,7 +1086,7 @@ class Worker:
         if held is not None:
             # Every call that waits looks again for its outcome.
             held.waits.wake()
-        elif live is not None and not loaded.updates:
+        elif live is not None and not loaded.updates and not loaded.context._verify:
             # Held from here on, unless it ends now. An activation that answers
             # an update is not: the engine journals the update where it puts
             # the answer, so the code is replayed to apply it there.

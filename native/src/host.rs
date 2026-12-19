@@ -108,6 +108,7 @@ struct ConfigJson {
     max_sessions: Option<usize>,
     shutdown_grace_ms: Option<u64>,
     max_live_runs: Option<usize>,
+    verify_activations: Option<bool>,
     sdk_name: Option<String>,
     sdk_version: Option<String>,
 }
@@ -221,6 +222,11 @@ impl ConfigJson {
         // (`orcher.worker.live`).
         if let Some(max_runs) = self.max_live_runs {
             config = config.with_live_runs(max_runs);
+        }
+        // The SDK runs verify activations (`orcher.worker.activation`), so
+        // a worker with a release takes part in release checks of it.
+        if self.verify_activations == Some(true) {
+            config = config.with_verify_activations();
         }
         if let Some(seal) = payload_seal {
             config.connection = config.connection.with_payload_seal(seal);
@@ -637,6 +643,7 @@ mod tests {
                 "max_sessions": 9,
                 "shutdown_grace_ms": 2500,
                 "max_live_runs": 7,
+                "verify_activations": true,
                 "sdk_name": "python",
                 "sdk_version": "1.2.3"
             }"#,
@@ -669,6 +676,7 @@ mod tests {
         assert_eq!(config.max_sessions, 9);
         assert_eq!(config.shutdown_grace, Duration::from_millis(2500));
         assert_eq!(config.max_live_runs, 7);
+        assert!(config.verify_activations);
         assert_eq!(
             (config.sdk_name.as_str(), config.sdk_version.as_str()),
             ("python", "1.2.3")
