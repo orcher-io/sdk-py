@@ -92,6 +92,11 @@ SDK_NAME = "python"
 # back unfinished activations, then deregisters.
 SHUTDOWN_MARGIN_SECS = 20.0
 
+# How long a task runs before the worker watches for a request to stop it:
+# the host's shortest heartbeat interval (sdk-core's MIN_HEARTBEAT_INTERVAL).
+# A stop request comes with a heartbeat's answer, so none comes sooner.
+CANCELLATION_WATCH_DELAY_SECS = 0.1
+
 
 async def _watch_task_cancellation(host: Any, token: bytes, cancellation: Any) -> None:
     """Cancel ``cancellation`` once the task is asked to stop.
@@ -1473,8 +1478,21 @@ class Worker:
             info=task_info,
             heartbeat_sender=lambda details: _send_heartbeat(host, task_token, details),
         )
-        cancellation_watch = asyncio.ensure_future(
-            _watch_task_cancellation(host, task_token, ctx.cancellation_token)
+        # Watching is a call into the host that waits on its runtime, so it
+        # starts only once the task has run as long as the host's shortest
+        # heartbeat interval: a stop request comes with a heartbeat's answer,
+        # so none can come sooner, and the many tasks that finish first never
+        # pay for a watch. One that came already is seen as soon as it starts.
+        cancellation_watch: asyncio.Future[None] | None = None
+
+        def watch_cancellation() -> None:
+            nonlocal cancellation_watch
+            cancellation_watch = asyncio.ensure_future(
+                _watch_task_cancellation(host, task_token, ctx.cancellation_token)
+            )
+
+        start_watching = asyncio.get_running_loop().call_later(
+            CANCELLATION_WATCH_DELAY_SECS, watch_cancellation
         )
 
         if metadata.is_function:
@@ -1562,7 +1580,9 @@ class Worker:
             raise
 
         finally:
-            cancellation_watch.cancel()
+            start_watching.cancel()
+            if cancellation_watch is not None:
+                cancellation_watch.cancel()
 
     async def _handle_actor_operation(self, operation: host_pb2.ActorOperation) -> None:
         """Run an actor operation and report its result or failure.
