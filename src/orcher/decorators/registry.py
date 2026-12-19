@@ -100,6 +100,7 @@ class TaskMetadata:
         retry_policy: Optional retry policy configuration.
         timeout: Optional timeout in seconds.
         heartbeat_timeout: Optional heartbeat timeout in seconds.
+        priority: Optional dispatch priority; higher starts first.
         return_type: Optional return type hint for result deserialization.
         handler_class: The owning class, for class-based tasks.
         method_name: The method name on ``handler_class``, for class-based tasks.
@@ -111,6 +112,7 @@ class TaskMetadata:
     retry_policy: RetryPolicy | dict[str, Any] | None = None
     timeout: float | None = None
     heartbeat_timeout: float | None = None
+    priority: int | None = None
 
     # Lets a recorded result (a plain dict on replay) be restored to its dataclass.
     return_type: type[Any] | None = None

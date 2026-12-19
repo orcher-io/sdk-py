@@ -24,6 +24,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": null,
           "sequence": 1,
@@ -366,6 +367,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,
@@ -495,6 +497,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": null,
           "sequence": 1,
@@ -768,6 +771,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": null,
           "sequence": 1,
@@ -1024,6 +1028,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,
@@ -1161,6 +1166,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,
@@ -1242,6 +1248,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,
@@ -1463,6 +1470,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,
@@ -1580,6 +1588,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,
@@ -2005,6 +2014,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": null,
           "sequence": 1,
@@ -2152,6 +2162,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,
@@ -2346,6 +2357,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": null,
           "sequence": 1,
@@ -2435,6 +2447,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,
@@ -2696,6 +2709,7 @@
               }
             }
           ],
+          "priority": 0,
           "queue_timeout": null,
           "retry_policy": {
             "backoff_coefficient": 2.0,

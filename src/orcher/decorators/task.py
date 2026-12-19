@@ -7,6 +7,7 @@ import inspect
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar, get_type_hints
 
+from orcher._internal.priority import check_priority
 from orcher.decorators.registry import GlobalRegistry, HandlerType, TaskMetadata
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ def task(
     retry: int | None = None,
     timeout: float | None = None,
     heartbeat_timeout: float | None = None,
+    priority: int | None = None,
 ) -> Callable[[F], F]:
     """Define a task function or task method.
 
@@ -55,6 +57,9 @@ def task(
             when ``retry_policy`` is given.
         timeout: Optional task execution timeout in seconds.
         heartbeat_timeout: Optional heartbeat timeout in seconds.
+        priority: Optional dispatch priority among the queue's waiting tasks;
+            higher starts first. Without one the task goes out at 0. A retry
+            keeps its task's priority.
 
     Returns:
         A decorator that registers the task function.
@@ -89,6 +94,8 @@ def task(
     # #[task(retry = N)]. An explicit retry_policy takes precedence.
     if retry is not None and retry_policy is None:
         retry_policy = {"max_attempts": retry}
+    if priority is not None:
+        check_priority(priority)
 
     def decorator(fn: F) -> F:
         if not callable(fn):
@@ -131,6 +138,7 @@ def task(
             retry_policy=retry_policy,
             timeout=timeout,
             heartbeat_timeout=heartbeat_timeout,
+            priority=priority,
             return_type=return_type,
         )
 

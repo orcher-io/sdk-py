@@ -883,6 +883,7 @@ class TestWorkflowContext:
         timeout: timedelta | None = None,
         heartbeat_timeout: timedelta | None = None,
         queue_timeout: timedelta | None = None,
+        priority: int | None = None,
         **kwargs: Any,
     ) -> Any:
         """
@@ -890,9 +891,9 @@ class TestWorkflowContext:
 
         Called the way ``WorkflowContext.execute_task`` is: the task's
         arguments as keyword arguments, which the mock receives as one dict.
-        A single positional ``input_data`` is also accepted. The retry policy
-        and timeouts are accepted and ignored, since a mock neither retries
-        nor times out.
+        A single positional ``input_data`` is also accepted. The retry policy,
+        timeouts and priority are accepted and ignored, since a mock neither
+        retries, times out nor queues.
 
         Args:
             task_ref: A ``@task`` function, a TaskReference or a task name
