@@ -23,15 +23,66 @@
 //! everything it took; it never wakes up empty-handed before then.
 
 use std::borrow::Cow;
+use std::future::Future;
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use orcher_sdk_core::payload::PayloadSeal;
 use orcher_sdk_core::{ActorHandler, EncodedHost, Host, HostConfig, Registrations, StateScope};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyStopIteration, PyValueError};
 use pyo3::prelude::*;
+use pyo3::IntoPyObjectExt;
 use serde::Deserialize;
 
 use crate::seal::PyPayloadSeal;
+
+/// An awaitable that is already done: awaiting it gives its value at once,
+/// without a trip through the event loop.
+#[pyclass(module = "orcher._native", frozen)]
+pub struct Ready {
+    value: PyObject,
+}
+
+#[pymethods]
+impl Ready {
+    fn __await__(slf: Py<Self>) -> Py<Self> {
+        slf
+    }
+
+    fn __next__(&self, py: Python<'_>) -> PyResult<()> {
+        Err(PyStopIteration::new_err((self.value.clone_ref(py),)))
+    }
+}
+
+/// Runs `future` as an awaitable, answering at once when it is already done.
+///
+/// Most host calls are done on their first poll: an answer or an outcome is
+/// a send on a channel with room, and under load the next piece of work is
+/// usually already waiting. Handing those to the runtime would cost a task
+/// on it, the GIL taken from a runtime thread and a wakeup of the event loop
+/// for each, which is most of the worker's CPU per step. So the future is
+/// polled once here, inside the runtime, and given to the runtime only when
+/// it has to wait.
+fn now_or_later<'py, F, T>(py: Python<'py>, future: F) -> PyResult<Bound<'py, PyAny>>
+where
+    F: Future<Output = PyResult<T>> + Send + 'static,
+    T: for<'a> IntoPyObject<'a> + Send + 'static,
+{
+    let mut future = Box::pin(future);
+    let first = {
+        let _runtime = pyo3_async_runtimes::tokio::get_runtime().enter();
+        future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+    };
+    match first {
+        Poll::Ready(result) => {
+            let value = result?.into_py_any(py)?;
+            Ok(Bound::new(py, Ready { value })?.into_any())
+        }
+        Poll::Pending => pyo3_async_runtimes::tokio::future_into_py(py, future),
+    }
+}
 
 /// The worker's configuration, as `WorkerHost.start` reads it from JSON.
 /// Every option left out keeps the host's default.
@@ -266,7 +317,7 @@ impl PyWorkerHost {
     /// the worker has stopped and handed over every activation it took.
     fn next_activation<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let host = self.encoded.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        now_or_later(py, async move {
             Ok(host
                 .next_activation()
                 .await
@@ -287,7 +338,7 @@ impl PyWorkerHost {
     ) -> PyResult<Bound<'py, PyAny>> {
         let answer = result.to_vec();
         let host = self.encoded.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        now_or_later(py, async move {
             host.complete_activation(&answer)
                 .await
                 .map_err(|e| answer_error("the activation's answer was not taken", e))
@@ -317,7 +368,7 @@ impl PyWorkerHost {
     /// host and never handed over.
     fn next_task<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let host = self.encoded.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        now_or_later(py, async move {
             Ok(host.next_task().await.map(Cow::<'static, [u8]>::Owned))
         })
     }
@@ -345,9 +396,7 @@ impl PyWorkerHost {
     /// once for a task the host does not hold).
     fn task_cancelled<'py>(&self, py: Python<'py>, token: Vec<u8>) -> PyResult<Bound<'py, PyAny>> {
         let host = self.encoded.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            Ok(host.task_cancelled(&token).await)
-        })
+        now_or_later(py, async move { Ok(host.task_cancelled(&token).await) })
     }
 
     /// `complete_task(outcome: bytes) -> Awaitable[None]`
@@ -359,7 +408,7 @@ impl PyWorkerHost {
     fn complete_task<'py>(&self, py: Python<'py>, outcome: &[u8]) -> PyResult<Bound<'py, PyAny>> {
         let outcome = outcome.to_vec();
         let host = self.encoded.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+        now_or_later(py, async move {
             host.complete_task(&outcome)
                 .await
                 .map_err(|e| answer_error("the task's outcome was not taken", e))
