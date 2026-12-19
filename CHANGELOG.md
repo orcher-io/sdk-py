@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.4](https://github.com/orcher-io/sdk-py/compare/v0.5.3...v0.5.4) (2026-12-19)
+
+
+### Features
+
+* guard a change to a workflow with ctx.patched(id) ([#134](https://github.com/orcher-io/sdk-py/issues/134)) ([77befa3](https://github.com/orcher-io/sdk-py/commit/77befa37a3c84f492c6bf5cd826bf9fe274ed87c))
+* let a task call or [@task](https://github.com/task) set its dispatch priority ([#133](https://github.com/orcher-io/sdk-py/issues/133)) ([03b6c55](https://github.com/orcher-io/sdk-py/commit/03b6c5523dce4408a212bb009d9ff3f7069a6006))
+* name the operation making an actor state write ([#127](https://github.com/orcher-io/sdk-py/issues/127)) ([dde0ca2](https://github.com/orcher-io/sdk-py/commit/dde0ca2076b4c4eaffa30af4ce85841dabb1c3a8))
+* record each ctx.execute closure's result as soon as it finishes ([#130](https://github.com/orcher-io/sdk-py/issues/130)) ([c1fdc17](https://github.com/orcher-io/sdk-py/commit/c1fdc1761386ee389d247799ef6d1caa79b3c5df))
+* replay recorded and exported runs against workflow code with replay_histories ([#132](https://github.com/orcher-io/sdk-py/issues/132)) ([3d4e929](https://github.com/orcher-io/sdk-py/commit/3d4e9290f55cc333e4f2c7dabb30fd1ee89b7693))
+* **worker:** live runs: hold a workflow's code between activations ([#136](https://github.com/orcher-io/sdk-py/issues/136)) ([2481ee8](https://github.com/orcher-io/sdk-py/commit/2481ee86534db01916c8f88bfcabbe2676a5b30d))
+
+
+### Performance
+
+* **worker:** answer host calls that are already done without the event loop ([#135](https://github.com/orcher-io/sdk-py/issues/135)) ([755170a](https://github.com/orcher-io/sdk-py/commit/755170a8cb76b8efbb486d7a8dd96cc88adf0005))
+
 ## [0.5.3](https://github.com/orcher-io/sdk-py/compare/v0.5.2...v0.5.3) (2026-12-11)
 
 
