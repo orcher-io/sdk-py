@@ -76,11 +76,13 @@ from orcher.worker.activation import (
     AskedUpdate,
     ProtocolRefusalError,
     answer_activation,
+    continue_activation,
     load_activation,
     protocol_error,
     workflow_failure,
 )
 from orcher.worker.config import WorkerConfig
+from orcher.worker.live import HeldRun, LiveRuns, LiveWaits, RunLoop
 
 logger = logging.getLogger(__name__)
 
@@ -282,6 +284,8 @@ class _WorkflowRun:
     # What the code raised, when it failed, and its traceback.
     failure: BaseException | None = None
     failure_details: str | None = None
+    # The run, when the worker may hold it after this activation.
+    held: HeldRun | None = None
 
 
 class WorkerState(Enum):
@@ -400,6 +404,10 @@ class Worker:
         """
         self._config = config
         self._state = WorkerState.STOPPED
+        # The runs the worker holds between activations, if it holds any.
+        self._live_runs: LiveRuns | None = (
+            LiveRuns(config.max_live_runs, self._release_run) if config.max_live_runs > 0 else None
+        )
         self._start_time: datetime | None = None
         self._stop_time: datetime | None = None
 
@@ -636,6 +644,12 @@ class Worker:
             max_concurrent_tasks=self._config.max_concurrent_task_executions,
         )
 
+    def _release_run(self, run_id: str) -> None:
+        """Tell the host the worker no longer holds ``run_id``, so its next
+        activation is a full one."""
+        if self._host is not None:
+            self._host.release_run(run_id)
+
     def _get_host(self) -> Any:
         """Get the worker host, raising if the worker has not started."""
         if self._host is None:
@@ -760,6 +774,7 @@ class Worker:
             "actor_pollers": config.actor_poller_count,
             "max_sessions": config.max_sessions,
             "shutdown_grace_ms": config.shutdown_grace_time_ms,
+            "max_live_runs": config.max_live_runs,
             "sdk_name": SDK_NAME,
             "sdk_version": _package_version(),
         }
@@ -1026,10 +1041,32 @@ class Worker:
         records the closure's result before the activation ends.
         """
         activation_id = activation.activation_id
+        live = self._live_runs
+        # A continuation goes on with the run this worker holds; a full
+        # activation runs the code from the start, so whatever was held of the
+        # run is dropped.
+        held = live.take(activation.run.run_id) if live is not None else None
+        if activation.continues and (
+            held is None or held.last_sequence != activation.resumes_after
+        ):
+            if held is not None:
+                held.evict()
+            return protocol_error(
+                activation_id, "this worker does not hold the run", "run_not_held"
+            )
+        if held is not None and not activation.continues:
+            held.evict()
+            held = None
         try:
-            loaded = load_activation(activation, self._config.namespace)
+            if held is not None:
+                loaded = continue_activation(activation, held.ctx)
+            else:
+                loaded = load_activation(activation, self._config.namespace)
         except ProtocolRefusalError as refusal:
-            logger.error(f"Cannot run the workflow activation: {refusal}")
+            if held is not None:
+                held.evict()
+            if refusal.kind != "run_not_held":
+                logger.error(f"Cannot run the workflow activation: {refusal}")
             return protocol_error(activation_id, str(refusal), refusal.kind)
         if host is not None:
             loaded.context._on_step_finished = lambda ctx: _hand_over_calls(
@@ -1042,6 +1079,18 @@ class Worker:
                 failure=workflow_failure(f"Unknown workflow type: {loaded.workflow_type}"),
             )
 
+        if held is not None:
+            # Every call that waits looks again for its outcome.
+            held.waits.wake()
+        elif live is not None and not loaded.updates:
+            # Held from here on, unless it ends now. An activation that answers
+            # an update is not: the engine journals the update where it puts
+            # the answer, so the code is replayed to apply it there.
+            loaded.context._live = LiveWaits(
+                RunLoop(),  # type: ignore[abstract]  # it does no I/O
+                asyncio.get_running_loop(),
+            )
+
         run = await self._run_workflow(
             loaded.context,
             loaded.workflow_type,
@@ -1049,7 +1098,15 @@ class Worker:
             loaded.queries,
             loaded.updates,
             loaded.journaled_updates,
+            held=held,
         )
+        if run.held is not None:
+            if run.failure is None and not run.held.task.done():
+                if activation.resolutions:
+                    run.held.last_sequence = max(r.sequence for r in activation.resolutions)
+                live.keep(run.held)  # type: ignore[union-attr]
+            else:
+                run.held.evict()
         if run.failure is not None:
             return answer_activation(
                 activation_id,
@@ -1080,13 +1137,25 @@ class Worker:
         queries: list[AskedQuery],
         updates: list[AskedUpdate],
         journaled_updates: list[dict[str, Any]],
+        held: HeldRun | None = None,
     ) -> _WorkflowRun:
         """Run a registered workflow's code once in ``ctx``, already loaded with
         what the run's history holds, and answer the activation's queries and
-        updates."""
+        updates.
+
+        With ``held``, the run this worker holds goes on from where its code
+        waited instead, ``ctx`` holding its new outcomes. A context with
+        ``_live`` set and nothing ``held`` runs the code from the start on a
+        loop of its own, to be held after it if it waits."""
         metadata = self._workflow_handlers[workflow_type]
         workflow_id = ctx.info.workflow_id
         run_id = ctx.info.run_id
+        if held is not None:
+            run = await self._settle_workflow(
+                ctx, held, held.ictx, held.exec_info, held.started_at, queries, updates
+            )
+            run.held = held
+            return run
 
         # The updates already answered run again as the code reaches the point
         # where each came, so the state they set is there on every replay.
@@ -1111,30 +1180,61 @@ class Worker:
 
         start_time = datetime.now()
 
-        try:
+        async def run_workflow(data: Any) -> Any:
+            # The input becomes call arguments as unpack_arguments
+            # describes, as for the query and update handlers.
+            wf_args, wf_kwargs = unpack_arguments(data)
 
-            async def run_workflow(data: Any) -> Any:
-                # The input becomes call arguments as unpack_arguments
-                # describes, as for the query and update handlers.
-                wf_args, wf_kwargs = unpack_arguments(data)
+            if metadata.is_function:
+                workflow_fn = metadata.handler
+                if inspect.iscoroutinefunction(workflow_fn):
+                    return await workflow_fn(ctx, *wf_args, **wf_kwargs)
+                return workflow_fn(ctx, *wf_args, **wf_kwargs)
+            workflow_instance = metadata.handler()
+            if inspect.iscoroutinefunction(metadata.run_method):
+                return await workflow_instance.run(ctx, *wf_args, **wf_kwargs)
+            return workflow_instance.run(ctx, *wf_args, **wf_kwargs)
 
-                if metadata.is_function:
-                    workflow_fn = metadata.handler
-                    if inspect.iscoroutinefunction(workflow_fn):
-                        return await workflow_fn(ctx, *wf_args, **wf_kwargs)
-                    return workflow_fn(ctx, *wf_args, **wf_kwargs)
-                workflow_instance = metadata.handler()
-                if inspect.iscoroutinefunction(metadata.run_method):
-                    return await workflow_instance.run(ctx, *wf_args, **wf_kwargs)
-                return workflow_instance.run(ctx, *wf_args, **wf_kwargs)
+        def execute() -> Awaitable[Any]:
+            return self._workflow_interceptor_chain.execute(ictx, workflow_input, run_workflow)
 
-            # Each activation runs the workflow code once, through the
-            # registered interceptors. One that suspends raises
-            # WorkflowSuspendedError through them: it neither completed nor
-            # failed.
-            result = await self._workflow_interceptor_chain.execute(
-                ictx, workflow_input, run_workflow
+        if ctx._live is not None:
+            new = HeldRun(run_id, ctx, ctx._live, execute)
+            new.ictx, new.exec_info, new.started_at = ictx, exec_info, start_time
+            run = await self._settle_workflow(
+                ctx, new, ictx, exec_info, start_time, queries, updates
             )
+            run.held = new
+            return run
+        return await self._settle_workflow(
+            ctx, None, ictx, exec_info, start_time, queries, updates, execute
+        )
+
+    async def _settle_workflow(
+        self,
+        ctx: Any,
+        held: HeldRun | None,
+        ictx: InterceptorContext,
+        exec_info: ExecutionInfo,
+        start_time: datetime,
+        queries: list[AskedQuery],
+        updates: list[AskedUpdate],
+        execute: Callable[[], Awaitable[Any]] | None = None,
+    ) -> _WorkflowRun:
+        """Run the workflow's code (``execute``), or the held run's, as far as
+        it goes, and answer the activation from where it got to: its result,
+        its failure, or the calls it is waiting on."""
+        workflow_id = ctx.info.workflow_id
+        try:
+            # Each activation runs the workflow code once, through the
+            # registered interceptors, or a held run's on from where it
+            # waited. Code that waits raises WorkflowSuspendedError through
+            # them: it neither completed nor failed.
+            if held is not None:
+                result = await held.advance()
+            else:
+                assert execute is not None
+                result = await execute()
 
             if ctx._wait_requested is not None:
                 # A step asked to wait and the workflow returned anyway: it

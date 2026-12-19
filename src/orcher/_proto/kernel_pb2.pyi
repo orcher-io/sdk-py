@@ -49,6 +49,7 @@ class ProtocolErrorKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PROTOCOL_ERROR_KIND_UNKNOWN_RESOLUTION: _ClassVar[ProtocolErrorKind]
     PROTOCOL_ERROR_KIND_UNDECODABLE: _ClassVar[ProtocolErrorKind]
     PROTOCOL_ERROR_KIND_UNSUPPORTED_VERSION: _ClassVar[ProtocolErrorKind]
+    PROTOCOL_ERROR_KIND_RUN_NOT_HELD: _ClassVar[ProtocolErrorKind]
 STEP_ID_SCHEME_UNSPECIFIED: StepIdScheme
 STEP_ID_SCHEME_KERNEL: StepIdScheme
 STEP_ID_SCHEME_RUST_V0: StepIdScheme
@@ -76,6 +77,7 @@ PROTOCOL_ERROR_KIND_UNSPECIFIED: ProtocolErrorKind
 PROTOCOL_ERROR_KIND_UNKNOWN_RESOLUTION: ProtocolErrorKind
 PROTOCOL_ERROR_KIND_UNDECODABLE: ProtocolErrorKind
 PROTOCOL_ERROR_KIND_UNSUPPORTED_VERSION: ProtocolErrorKind
+PROTOCOL_ERROR_KIND_RUN_NOT_HELD: ProtocolErrorKind
 
 class WorkerHello(_message.Message):
     __slots__ = ["protocol_versions", "sdk_name", "sdk_version", "language", "legacy_step_ids", "capabilities", "supported_step_ids"]
@@ -96,12 +98,14 @@ class WorkerHello(_message.Message):
     def __init__(self, protocol_versions: _Optional[_Iterable[int]] = ..., sdk_name: _Optional[str] = ..., sdk_version: _Optional[str] = ..., language: _Optional[str] = ..., legacy_step_ids: _Optional[_Union[StepIdScheme, str]] = ..., capabilities: _Optional[_Union[Capabilities, _Mapping]] = ..., supported_step_ids: _Optional[_Iterable[_Union[StepIdScheme, str]]] = ...) -> None: ...
 
 class Capabilities(_message.Message):
-    __slots__ = ["binary_payloads", "reports_pressure"]
+    __slots__ = ["binary_payloads", "reports_pressure", "max_live_runs"]
     BINARY_PAYLOADS_FIELD_NUMBER: _ClassVar[int]
     REPORTS_PRESSURE_FIELD_NUMBER: _ClassVar[int]
+    MAX_LIVE_RUNS_FIELD_NUMBER: _ClassVar[int]
     binary_payloads: bool
     reports_pressure: bool
-    def __init__(self, binary_payloads: bool = ..., reports_pressure: bool = ...) -> None: ...
+    max_live_runs: int
+    def __init__(self, binary_payloads: bool = ..., reports_pressure: bool = ..., max_live_runs: _Optional[int] = ...) -> None: ...
 
 class HelloAccepted(_message.Message):
     __slots__ = ["protocol_version", "granted"]
@@ -169,16 +173,24 @@ class RetryPolicy(_message.Message):
     def __init__(self, first_delay: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., delay_multiplier: _Optional[float] = ..., max_delay: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., max_attempts: _Optional[int] = ..., never_retry_types: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class RunActivation(_message.Message):
-    __slots__ = ["activation_id", "run", "resolutions", "queries"]
+    __slots__ = ["activation_id", "run", "resolutions", "queries", "recorded_patches", "recorded_steps", "continues", "resumes_after"]
     ACTIVATION_ID_FIELD_NUMBER: _ClassVar[int]
     RUN_FIELD_NUMBER: _ClassVar[int]
     RESOLUTIONS_FIELD_NUMBER: _ClassVar[int]
     QUERIES_FIELD_NUMBER: _ClassVar[int]
+    RECORDED_PATCHES_FIELD_NUMBER: _ClassVar[int]
+    RECORDED_STEPS_FIELD_NUMBER: _ClassVar[int]
+    CONTINUES_FIELD_NUMBER: _ClassVar[int]
+    RESUMES_AFTER_FIELD_NUMBER: _ClassVar[int]
     activation_id: bytes
     run: RunRef
     resolutions: _containers.RepeatedCompositeFieldContainer[Resolution]
     queries: _containers.RepeatedCompositeFieldContainer[QueryAsked]
-    def __init__(self, activation_id: _Optional[bytes] = ..., run: _Optional[_Union[RunRef, _Mapping]] = ..., resolutions: _Optional[_Iterable[_Union[Resolution, _Mapping]]] = ..., queries: _Optional[_Iterable[_Union[QueryAsked, _Mapping]]] = ...) -> None: ...
+    recorded_patches: _containers.RepeatedScalarFieldContainer[str]
+    recorded_steps: _containers.RepeatedScalarFieldContainer[str]
+    continues: bool
+    resumes_after: int
+    def __init__(self, activation_id: _Optional[bytes] = ..., run: _Optional[_Union[RunRef, _Mapping]] = ..., resolutions: _Optional[_Iterable[_Union[Resolution, _Mapping]]] = ..., queries: _Optional[_Iterable[_Union[QueryAsked, _Mapping]]] = ..., recorded_patches: _Optional[_Iterable[str]] = ..., recorded_steps: _Optional[_Iterable[str]] = ..., continues: bool = ..., resumes_after: _Optional[int] = ...) -> None: ...
 
 class Resolution(_message.Message):
     __slots__ = ["step_id", "at", "replaying", "sequence", "started", "step", "child", "timer", "event", "update", "cancel", "child_started"]
@@ -338,7 +350,7 @@ class Commands(_message.Message):
     def __init__(self, commands: _Optional[_Iterable[_Union[Command, _Mapping]]] = ...) -> None: ...
 
 class Command(_message.Message):
-    __slots__ = ["seq", "satisfied", "step_id", "run_task", "start_timer", "cancel_timer", "start_child", "cancel_child", "send_event", "record_value", "await_event", "complete_run", "fail_run", "end_cancelled", "restart_fresh", "upsert_labels"]
+    __slots__ = ["seq", "satisfied", "step_id", "run_task", "start_timer", "cancel_timer", "start_child", "cancel_child", "send_event", "record_value", "await_event", "complete_run", "fail_run", "end_cancelled", "restart_fresh", "upsert_labels", "patch"]
     SEQ_FIELD_NUMBER: _ClassVar[int]
     SATISFIED_FIELD_NUMBER: _ClassVar[int]
     STEP_ID_FIELD_NUMBER: _ClassVar[int]
@@ -355,6 +367,7 @@ class Command(_message.Message):
     END_CANCELLED_FIELD_NUMBER: _ClassVar[int]
     RESTART_FRESH_FIELD_NUMBER: _ClassVar[int]
     UPSERT_LABELS_FIELD_NUMBER: _ClassVar[int]
+    PATCH_FIELD_NUMBER: _ClassVar[int]
     seq: int
     satisfied: bool
     step_id: str
@@ -371,7 +384,8 @@ class Command(_message.Message):
     end_cancelled: EndCancelled
     restart_fresh: RestartFresh
     upsert_labels: UpsertLabels
-    def __init__(self, seq: _Optional[int] = ..., satisfied: bool = ..., step_id: _Optional[str] = ..., run_task: _Optional[_Union[RunTask, _Mapping]] = ..., start_timer: _Optional[_Union[StartTimer, _Mapping]] = ..., cancel_timer: _Optional[_Union[CancelTimer, _Mapping]] = ..., start_child: _Optional[_Union[StartChild, _Mapping]] = ..., cancel_child: _Optional[_Union[CancelChild, _Mapping]] = ..., send_event: _Optional[_Union[SendEvent, _Mapping]] = ..., record_value: _Optional[_Union[RecordValue, _Mapping]] = ..., await_event: _Optional[_Union[AwaitEvent, _Mapping]] = ..., complete_run: _Optional[_Union[CompleteRun, _Mapping]] = ..., fail_run: _Optional[_Union[FailRun, _Mapping]] = ..., end_cancelled: _Optional[_Union[EndCancelled, _Mapping]] = ..., restart_fresh: _Optional[_Union[RestartFresh, _Mapping]] = ..., upsert_labels: _Optional[_Union[UpsertLabels, _Mapping]] = ...) -> None: ...
+    patch: Patch
+    def __init__(self, seq: _Optional[int] = ..., satisfied: bool = ..., step_id: _Optional[str] = ..., run_task: _Optional[_Union[RunTask, _Mapping]] = ..., start_timer: _Optional[_Union[StartTimer, _Mapping]] = ..., cancel_timer: _Optional[_Union[CancelTimer, _Mapping]] = ..., start_child: _Optional[_Union[StartChild, _Mapping]] = ..., cancel_child: _Optional[_Union[CancelChild, _Mapping]] = ..., send_event: _Optional[_Union[SendEvent, _Mapping]] = ..., record_value: _Optional[_Union[RecordValue, _Mapping]] = ..., await_event: _Optional[_Union[AwaitEvent, _Mapping]] = ..., complete_run: _Optional[_Union[CompleteRun, _Mapping]] = ..., fail_run: _Optional[_Union[FailRun, _Mapping]] = ..., end_cancelled: _Optional[_Union[EndCancelled, _Mapping]] = ..., restart_fresh: _Optional[_Union[RestartFresh, _Mapping]] = ..., upsert_labels: _Optional[_Union[UpsertLabels, _Mapping]] = ..., patch: _Optional[_Union[Patch, _Mapping]] = ...) -> None: ...
 
 class RunTask(_message.Message):
     __slots__ = ["task_type", "task_queue", "input", "queue_timeout", "attempt_timeout", "heartbeat_timeout", "retry_policy", "headers", "priority", "cost"]
@@ -519,6 +533,14 @@ class RestartFresh(_message.Message):
     execution_timeout: _duration_pb2.Duration
     retry_policy: RetryPolicy
     def __init__(self, workflow_type: _Optional[str] = ..., task_queue: _Optional[str] = ..., input: _Optional[_Iterable[_Union[Payload, _Mapping]]] = ..., execution_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., retry_policy: _Optional[_Union[RetryPolicy, _Mapping]] = ...) -> None: ...
+
+class Patch(_message.Message):
+    __slots__ = ["patch_id", "taken"]
+    PATCH_ID_FIELD_NUMBER: _ClassVar[int]
+    TAKEN_FIELD_NUMBER: _ClassVar[int]
+    patch_id: str
+    taken: bool
+    def __init__(self, patch_id: _Optional[str] = ..., taken: bool = ...) -> None: ...
 
 class UpsertLabels(_message.Message):
     __slots__ = ["labels"]

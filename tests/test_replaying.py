@@ -37,7 +37,8 @@ async def points(ctx: WorkflowContext) -> bool:
 
 async def test_replaying_reports_each_point_as_new_exactly_once() -> None:
     readings.clear()
-    engine = FakeEngine(points)
+    # Replayed from the start on each activation.
+    engine = FakeEngine(points, live_runs=0)
 
     # Activation 1 starts the run; 2 delivers the task's result; 3 the timer's.
     first = await engine.activate()
@@ -55,6 +56,28 @@ async def test_replaying_reports_each_point_as_new_exactly_once() -> None:
         ("after task", False),
         ("start", True),
         ("after task", True),
+        ("after timer", False),
+        ("after closure", False),
+    ]
+
+
+async def test_a_held_run_reaches_each_point_once_as_new() -> None:
+    readings.clear()
+    engine = FakeEngine(points, live_runs=4)
+
+    first = await engine.activate()
+    task_id = next(step for kind, step in first.steps if kind == "ScheduleTask")
+    engine.complete_task(task_id, "a")
+    second = await engine.activate()
+    timer_id = next(step for kind, step in second.steps if kind == "StartTimer")
+    engine.fire_timer(timer_id)
+    await engine.activate()
+
+    assert engine.completed is True
+    assert engine.continued == [False, True, True]
+    assert readings == [
+        ("start", False),
+        ("after task", False),
         ("after timer", False),
         ("after closure", False),
     ]

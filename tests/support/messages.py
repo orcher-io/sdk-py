@@ -124,6 +124,8 @@ def message(spec: dict[str, Any]) -> kernel.RunActivation:
             )
             for q in spec.get("queries") or []
         ],
+        continues=bool(spec.get("continues")),
+        resumes_after=int(spec.get("resumes_after") or 0),
     )
 
 

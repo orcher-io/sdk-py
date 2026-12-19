@@ -175,14 +175,113 @@ def load_activation(activation: kernel.RunActivation, namespace: str) -> LoadedA
             )
         ctx._bind_kernel_scheme(started.history_lineage, bytes(started.random_seed))
 
-    cached: dict[str, Any] = {}
-    resolved_at: dict[str, int] = {}
-    resolved_order: dict[str, int] = {}
-    event_times: dict[str, list[int]] = {}
-    event_orders: dict[str, list[int]] = {}
-    children: list[str] = []
-    journaled_updates: list[dict[str, Any]] = []
-    pending_updates: list[AskedUpdate] = []
+    read = _read_resolutions(ctx, resolutions)
+    if read.cancel_order is not None:
+        ctx._note_cancel_requested(read.cancel_order)
+    ctx._record_journal_times(
+        {
+            "resolved_at": read.resolved_at,
+            "events": read.event_times,
+            "resolved_order": read.resolved_order,
+            "event_orders": read.event_orders,
+        }
+    )
+    ctx._record_journaled_children(read.children)
+    if read.cached:
+        ctx._set_cached_results(read.cached)
+
+    return LoadedActivation(
+        activation_id=activation.activation_id,
+        context=ctx,
+        workflow_type=run.workflow_type,
+        input=workflow_input,
+        queries=_queries(activation),
+        updates=read.pending_updates,
+        journaled_updates=read.journaled_updates,
+    )
+
+
+def continue_activation(activation: kernel.RunActivation, ctx: WorkflowContext) -> LoadedActivation:
+    """Load a continuation into ``ctx``, the context of the run the worker
+    holds: the outcomes after the last one its code was given are added to
+    what it holds.
+
+    Raises:
+        ProtocolRefusalError: Of kind ``run_not_held`` for a continuation that
+            carries what a held run does not take (a cancellation request, an
+            update, the run's start), which sdk-core then sends whole; of
+            another kind for one this SDK cannot read.
+    """
+    resolutions = list(activation.resolutions)
+    for resolution in resolutions:
+        what = resolution.WhichOneof("what")
+        if what in ("started", "cancel", "update"):
+            # Where the code learns of these is decided by replaying it.
+            raise ProtocolRefusalError(
+                f"a continuation that carries {what} is run from the start", "run_not_held"
+            )
+    read = _read_resolutions(ctx, resolutions)
+    ctx._add_outcomes(
+        read.cached,
+        {
+            "resolved_at": read.resolved_at,
+            "events": read.event_times,
+            "resolved_order": read.resolved_order,
+            "event_orders": read.event_orders,
+        },
+        read.children,
+    )
+    return LoadedActivation(
+        activation_id=activation.activation_id,
+        context=ctx,
+        workflow_type=activation.run.workflow_type,
+        input=None,
+        queries=_queries(activation),
+    )
+
+
+def _queries(activation: kernel.RunActivation) -> list[AskedQuery]:
+    return [
+        AskedQuery(
+            query_id=query.query_id,
+            query_type=query.name,
+            args=query.args[0].data if query.args else None,
+        )
+        for query in activation.queries
+    ]
+
+
+@dataclass
+class _Read:
+    """What a list of resolutions holds, keyed as the context keeps it."""
+
+    cached: dict[str, Any] = field(default_factory=dict)
+    resolved_at: dict[str, int] = field(default_factory=dict)
+    resolved_order: dict[str, int] = field(default_factory=dict)
+    event_times: dict[str, list[int]] = field(default_factory=dict)
+    event_orders: dict[str, list[int]] = field(default_factory=dict)
+    children: list[str] = field(default_factory=list)
+    journaled_updates: list[dict[str, Any]] = field(default_factory=list)
+    pending_updates: list[AskedUpdate] = field(default_factory=list)
+    cancel_order: int | None = None
+
+
+def _read_resolutions(ctx: WorkflowContext, resolutions: list[kernel.Resolution]) -> _Read:
+    """Read ``resolutions`` for ``ctx``'s run, noting on it the outcomes its
+    code waits on.
+
+    Raises:
+        ProtocolRefusalError: A resolution of a kind this SDK does not know.
+    """
+    read = _Read()
+    cached = read.cached
+    resolved_at = read.resolved_at
+    resolved_order = read.resolved_order
+    event_times = read.event_times
+    event_orders = read.event_orders
+    children = read.children
+    journaled_updates = read.journaled_updates
+    pending_updates = read.pending_updates
     cancel_order: int | None = None
 
     def note_resolved_at(key: str, at_ms: int | None, order: int) -> None:
@@ -191,10 +290,13 @@ def load_activation(activation: kernel.RunActivation, namespace: str) -> LoadedA
             resolved_at[key] = at_ms
         resolved_order.setdefault(key, order)
 
-    for position, resolution in enumerate(resolutions):
+    for index, resolution in enumerate(resolutions):
+        order = _order(index, resolution)
+        # Its place among all the run's outcomes, from 0, the same in a
+        # continuation as in the whole list.
+        position = order - 1
         step_id = resolution.step_id
         at_ms = _at_ms(resolution)
-        order = _order(position, resolution)
         what = resolution.WhichOneof("what")
         if what == "started":
             continue
@@ -308,38 +410,8 @@ def load_activation(activation: kernel.RunActivation, namespace: str) -> LoadedA
                 "unknown_resolution",
             )
 
-    ctx._record_journal_times(
-        {
-            "resolved_at": resolved_at,
-            "events": event_times,
-            "resolved_order": resolved_order,
-            "event_orders": event_orders,
-        }
-    )
-    if cancel_order is not None:
-        ctx._note_cancel_requested(cancel_order)
-    ctx._record_journaled_children(children)
-    if cached:
-        ctx._set_cached_results(cached)
-
-    queries = [
-        AskedQuery(
-            query_id=query.query_id,
-            query_type=query.name,
-            args=query.args[0].data if query.args else None,
-        )
-        for query in activation.queries
-    ]
-
-    return LoadedActivation(
-        activation_id=activation.activation_id,
-        context=ctx,
-        workflow_type=run.workflow_type,
-        input=workflow_input,
-        queries=queries,
-        updates=pending_updates,
-        journaled_updates=journaled_updates,
-    )
+    read.cancel_order = cancel_order
+    return read
 
 
 def answer_activation(
@@ -392,6 +464,7 @@ _PROTOCOL_ERROR_KINDS = {
     "unknown_resolution": kernel.PROTOCOL_ERROR_KIND_UNKNOWN_RESOLUTION,
     "undecodable": kernel.PROTOCOL_ERROR_KIND_UNDECODABLE,
     "unsupported_version": kernel.PROTOCOL_ERROR_KIND_UNSUPPORTED_VERSION,
+    "run_not_held": kernel.PROTOCOL_ERROR_KIND_RUN_NOT_HELD,
 }
 
 
