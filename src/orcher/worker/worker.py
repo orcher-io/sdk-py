@@ -1048,8 +1048,11 @@ class Worker:
         live = self._live_runs
         # A continuation goes on with the run this worker holds; a full
         # activation runs the code from the start, so whatever was held of the
-        # run is dropped.
-        held = live.take(activation.run.run_id) if live is not None else None
+        # run is dropped. A release check's activation replays the run under
+        # the code being checked, which need not be the code running it: it
+        # neither takes nor leaves the run's held code.
+        verify = activation.mode == kernel_pb2.ACTIVATION_MODE_VERIFY
+        held = live.take(activation.run.run_id) if live is not None and not verify else None
         if activation.continues and (
             held is None or held.last_sequence != activation.resumes_after
         ):

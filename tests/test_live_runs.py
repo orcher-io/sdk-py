@@ -236,3 +236,39 @@ def test_the_builder_sets_live_runs_and_reads_them_from_the_environment(
     monkeypatch.setenv("ORCHER_MAX_LIVE_RUNS", "200")
     assert built().build().config.max_live_runs == 200
     assert built().max_live_runs(5).build().config.max_live_runs == 5
+
+
+picked: list[int] = []
+
+
+@workflow(name="live-pick")
+async def with_pick(ctx: WorkflowContext) -> list[int]:
+    async def pick() -> int:
+        picked.append(7)
+        return 7
+
+    first = await ctx.execute_task(step, n=1)
+    value = await ctx.execute("pick", pick)
+    return [first, value]
+
+
+async def test_a_verify_activation_leaves_a_held_run_as_it_was() -> None:
+    # A release check replays the run under the code being checked, which need
+    # not be the code running it: the run's held code stays, and goes on
+    # running the closures its history does not record.
+    picked.clear()
+    engine = FakeEngine(with_pick, live_runs=4)
+    await engine.activate()
+    engine.complete_task("live-step_1", 1)
+
+    verify = message(engine.activation())
+    verify.mode = kernel.ACTIVATION_MODE_VERIFY
+    await engine.worker.run_activation(verify)
+    assert picked == []
+    assert len(engine.worker._live_runs) == 1  # type: ignore[arg-type]
+
+    await engine.activate()
+
+    assert engine.continued == [False, True]
+    assert picked == [7]
+    assert engine.completed == [1, 7]
