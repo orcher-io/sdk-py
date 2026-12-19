@@ -122,10 +122,17 @@ TOutput = TypeVar("TOutput")
 
 class ReachedStep(tuple[str, str]):
     """A step the workflow code reached: its kind and id, which it is equal
-    to and hashes as, and what the code called for there (internal)."""
+    to and hashes as, and what the code called for there (internal).
+
+    Besides ``task``, ``timer`` and ``child``, the kind is ``value`` for a
+    closure's value read back from history, and ``patch`` for a ``patched``
+    answer (by its patch id, with ``taken`` and ``sequence``), which is not a
+    step but is kept in place among them."""
 
     work_type: str | None
     duration: timedelta | None
+    taken: bool
+    sequence: int
 
     def __new__(
         cls,
@@ -134,11 +141,15 @@ class ReachedStep(tuple[str, str]):
         *,
         work_type: str | None = None,
         duration: timedelta | None = None,
+        taken: bool = False,
+        sequence: int = 0,
     ) -> ReachedStep:
         step = super().__new__(cls, (kind, step_id))
         step.work_type = work_type
         # Anything but a timedelta is refused where the timer is started.
         step.duration = duration if isinstance(duration, timedelta) else None
+        step.taken = taken
+        step.sequence = sequence
         return step
 
 
@@ -221,6 +232,14 @@ class WorkflowContext:
         # the run. Each is held with its kind (task, timer or child), which
         # the kernel protocol names a call answered from history by.
         self._reached_steps: list[ReachedStep] = []
+        # The patch ids whose markers the run's history holds, and every step
+        # it records by the key its outcome is named by; see `patched`.
+        self._recorded_patches: frozenset[str] = frozenset()
+        self._recorded_steps: tuple[str, ...] = ()
+        # The closures the code ran in this activation (not read back), and
+        # each patch id asked in it with its first answer.
+        self._values_run: set[str] = set()
+        self._patch_answers: dict[str, bool] = {}
         # Why a step last asked to wait in this activation, if one did.
         self._wait_requested: str | None = None
 
@@ -311,9 +330,9 @@ class WorkflowContext:
 
         This is a plain identifier used for metrics and inventory. It is not a
         replay-safety mechanism: the engine does not gate or route replay by
-        version. To change workflow logic safely, run the new code under a new
-        workflow name side by side, or reset the execution. Do not branch on
-        this value during replay.
+        version. To change workflow logic safely, guard the change with
+        `patched`, run the new code under a new workflow name side by side, or
+        reset the execution. Do not branch on this value during replay.
         """
         return self._info.version
 
@@ -377,6 +396,63 @@ class WorkflowContext:
         Use this instead of `datetime.now()` to ensure deterministic replay.
         """
         return self._time
+
+    def patched(self, patch_id: str) -> bool:
+        """Whether this run takes the new path of a change guarded by ``patch_id``.
+
+        Wrap a change in ``if ctx.patched("id"): new else: old`` and runs already
+        in flight keep replaying the path they took, while new work takes the
+        new one:
+
+        - A run whose history already passed this point on code without the
+          patch (history records steps the code has not reached yet) gets
+          ``False`` and replays the old path.
+        - A run that reaches this point with no recorded step ahead of it (a
+          new run, or one that has replayed all its history) gets ``True``. The
+          engine records a marker for the patch with the run's next steps and
+          labels the run ``orcher.patch.<id>``, so it answers ``True`` here from
+          then on.
+        - Asked again in the same activation, an id gets its first answer.
+
+        The answer depends only on the run's history and where the code asks.
+        It takes no number from the step counter, so adding a ``patched`` call
+        never shifts the ids of later steps. Once no run without the label is
+        left, drop the old branch.
+
+        Example:
+            >>> if ctx.patched("fraud-check"):
+            ...     await ctx.execute_task("check_fraud", order)
+            >>> await ctx.execute_task("charge", order)
+
+        Raises:
+            ValueError: ``patch_id`` is empty.
+        """
+        if not patch_id:
+            raise ValueError("patched() requires a patch id")
+        first = self._patch_answers.get(patch_id)
+        if first is not None:
+            return first
+        taken = patch_id in self._recorded_patches
+        if not taken:
+            issued = {step_id for kind, step_id in self._reached_steps if kind != "patch"}
+            issued |= self._values_run
+            taken = all(step in issued for step in self._recorded_steps)
+        self._patch_answers[patch_id] = taken
+        # Sent in its place among the steps: sdk-core holds the answer to the
+        # steps issued before it. The number is the one the next step takes.
+        sequence = (
+            self._step_sequence if self._kernel_lineage is not None else self._step_sequence + 1
+        )
+        self._reached_steps.append(
+            ReachedStep("patch", patch_id, taken=taken, sequence=sequence)
+        )
+        return taken
+
+    def _set_history_marks(self, patches: list[str], steps: list[str]) -> None:
+        """The patch markers the run's history holds and every step it records
+        (internal; the worker calls it before the workflow runs)."""
+        self._recorded_patches = frozenset(patches)
+        self._recorded_steps = tuple(steps)
 
     def _bind_kernel_scheme(self, lineage: str, seed: bytes) -> None:
         """Run under the kernel's step-id scheme (internal; the worker calls it
@@ -746,10 +822,14 @@ class WorkflowContext:
         cache_key = f"task:{step_id}"
         if cache_key in self._cached_results:
             self._received(step_id)
+            # Sent in its place, satisfied, so a later `patched` call is
+            # placed after it.
+            self._reached_steps.append(ReachedStep("value", step_id))
             cached = self._cached_results[cache_key]
             _raise_if_task_failed(cached, step_id, step_name, "Step failed")
             return cached  # type: ignore[no-any-return]
 
+        self._values_run.add(step_id)
         # The run is its own asyncio task, held until it settles: a closure
         # beside a step that suspends (in an asyncio.gather, say) is still
         # running when the workflow suspends, and the worker waits for it so
