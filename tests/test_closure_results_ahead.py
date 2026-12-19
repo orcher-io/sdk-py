@@ -19,7 +19,6 @@ from tests.support.kernel import activation
 from tests.support.messages import message
 
 
-@workflow(name="closures-ahead")
 async def two_closures(ctx: WorkflowContext) -> object:
     first = await ctx.execute("first", lambda: 1)
     second = await ctx.execute("second", lambda: 2)
@@ -27,10 +26,12 @@ async def two_closures(ctx: WorkflowContext) -> object:
 
 
 def a_worker() -> Worker:
+    # Registered here, not at import: other tests reset the registry.
+    registry = GlobalRegistry.get_instance()
+    if registry.get_workflow("closures-ahead") is None:
+        workflow(name="closures-ahead")(two_closures)
     worker = Worker(WorkerConfig(server_url="http://localhost:50051", task_queue="q"))
-    worker._workflow_handlers["closures-ahead"] = GlobalRegistry.get_instance().get_workflow(
-        "closures-ahead"
-    )
+    worker._workflow_handlers["closures-ahead"] = registry.get_workflow("closures-ahead")
     return worker
 
 
