@@ -220,3 +220,19 @@ async def test_a_worker_without_live_runs_answers_a_continuation_not_held() -> N
         message({"run": _run_ref(), "resolutions": [], "continues": True, "resumes_after": 2})
     )
     assert answer.protocol_error.kind == kernel.PROTOCOL_ERROR_KIND_RUN_NOT_HELD
+
+
+def test_the_builder_sets_live_runs_and_reads_them_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from orcher.worker.builder import WorkerBuilder
+
+    def built() -> WorkerBuilder:
+        return WorkerBuilder().server_url("http://localhost:50051").task_queue("q")
+
+    monkeypatch.delenv("ORCHER_MAX_LIVE_RUNS", raising=False)
+    assert built().build().config.max_live_runs == 0
+    assert built().max_live_runs(50).build().config.max_live_runs == 50
+    monkeypatch.setenv("ORCHER_MAX_LIVE_RUNS", "200")
+    assert built().build().config.max_live_runs == 200
+    assert built().max_live_runs(5).build().config.max_live_runs == 5
