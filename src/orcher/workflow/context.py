@@ -23,6 +23,7 @@ from typing import (
 )
 
 from orcher._internal.arguments import pack_arguments
+from orcher._internal.priority import check_priority
 from orcher.types import DEFAULT_MAX_ATTEMPTS, RetryPolicy, WorkflowExecution
 from orcher.workflow.child import ChildWorkflowHandle
 from orcher.workflow.info import WorkflowInfo
@@ -518,6 +519,7 @@ class WorkflowContext:
         timeout: timedelta | None = None,
         heartbeat_timeout: timedelta | None = None,
         queue_timeout: timedelta | None = None,
+        priority: int | None = None,
         **kwargs: Any,
     ) -> Any:
         """Execute a registered task and return its result.
@@ -539,6 +541,9 @@ class WorkflowContext:
             queue_timeout: How long the task may wait in its queue before a
                 worker starts it. None means it waits as long as it needs to;
                 ``timeout`` covers only the run itself.
+            priority: Dispatch priority among the queue's waiting tasks;
+                higher starts first. Resolved like the timeouts: this
+                argument, then ``@task(priority=...)``, then 0.
             **kwargs: Input arguments to pass to the task.
 
         Returns:
@@ -638,6 +643,13 @@ class WorkflowContext:
             if declared_hb is not None:
                 effective_heartbeat_timeout = timedelta(seconds=declared_hb)
 
+        effective_priority = priority
+        if effective_priority is None and task_metadata is not None:
+            effective_priority = getattr(task_metadata, "priority", None)
+        if effective_priority is None:
+            effective_priority = 0
+        check_priority(effective_priority)
+
         # Field names and shape must match sdk-core's ScheduleTaskCommand.
         schedule_cmd = {
             "sequence": sequence,
@@ -661,6 +673,7 @@ class WorkflowContext:
             "queue_timeout": _duration_parts(queue_timeout) if queue_timeout else None,
             "retry_policy": _normalize_retry_policy(effective_retry_policy),
             "headers": [],
+            "priority": effective_priority,
         }
 
         self._commands.append({"ScheduleTask": schedule_cmd})

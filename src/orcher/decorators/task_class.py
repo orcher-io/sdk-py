@@ -94,6 +94,7 @@ def tasks(cls: type[T]) -> type[T]:
             retry_policy=original_metadata.retry_policy if original_metadata else None,
             timeout=original_metadata.timeout if original_metadata else None,
             heartbeat_timeout=original_metadata.heartbeat_timeout if original_metadata else None,
+            priority=original_metadata.priority if original_metadata else None,
             handler_class=cls,
             method_name=attr_name,
             return_type=original_metadata.return_type if original_metadata else None,
