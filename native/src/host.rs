@@ -107,6 +107,7 @@ struct ConfigJson {
     actor_pollers: Option<usize>,
     max_sessions: Option<usize>,
     shutdown_grace_ms: Option<u64>,
+    max_live_runs: Option<usize>,
     sdk_name: Option<String>,
     sdk_version: Option<String>,
 }
@@ -214,6 +215,12 @@ impl ConfigJson {
         }
         if let Some(ms) = self.shutdown_grace_ms {
             config = config.with_shutdown_grace(Duration::from_millis(ms));
+        }
+        // The worker holds runs between activations, and answers a
+        // continuation of one it no longer holds as such
+        // (`orcher.worker.live`).
+        if let Some(max_runs) = self.max_live_runs {
+            config = config.with_live_runs(max_runs);
         }
         if let Some(seal) = payload_seal {
             config.connection = config.connection.with_payload_seal(seal);
@@ -358,6 +365,12 @@ impl PyWorkerHost {
         self.encoded
             .checkpoint_activation(progress)
             .map_err(|e| answer_error("the calls made so far were not taken", e))
+    }
+
+    /// The worker no longer holds `run_id`'s code: its next activation is a
+    /// full one. Never waits.
+    fn release_run(&self, run_id: &str) {
+        self.encoded.release_run(run_id);
     }
 
     /// `next_task() -> Awaitable[bytes | None]`
@@ -623,6 +636,7 @@ mod tests {
                 "actor_pollers": 8,
                 "max_sessions": 9,
                 "shutdown_grace_ms": 2500,
+                "max_live_runs": 7,
                 "sdk_name": "python",
                 "sdk_version": "1.2.3"
             }"#,
@@ -654,6 +668,7 @@ mod tests {
         );
         assert_eq!(config.max_sessions, 9);
         assert_eq!(config.shutdown_grace, Duration::from_millis(2500));
+        assert_eq!(config.max_live_runs, 7);
         assert_eq!(
             (config.sdk_name.as_str(), config.sdk_version.as_str()),
             ("python", "1.2.3")

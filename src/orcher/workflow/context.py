@@ -223,6 +223,10 @@ class WorkflowContext:
         self._reached_steps: list[ReachedStep] = []
         # Why a step last asked to wait in this activation, if one did.
         self._wait_requested: str | None = None
+        # Set while the worker holds the run between activations (live runs,
+        # orcher.worker.live): a call with no outcome yet then awaits one
+        # rather than suspending the run.
+        self._live: Any = None
 
         # The one step counter. Task, timer, child, closure and session ids
         # are derived from it, and each step takes exactly one number whether
@@ -443,6 +447,30 @@ class WorkflowContext:
         self._wait_requested = reason
         return WorkflowSuspendedError(reason)
 
+    async def _until_resolved(self, reason: str, key: str, journal_key: str | None = None) -> None:
+        """Wait for the outcome held under ``key`` once the call is made.
+
+        A run replayed from the start suspends here (the signal ``_waiting``
+        raises) and reads the outcome back on a later activation. A held run
+        waits instead, and moves on in the activation that brings the outcome,
+        having learnt what a replay would learn at the wait: ``journal_key``
+        says where the outcome was journaled, when that is not ``key``.
+        """
+        if self._live is None:
+            raise self._waiting(reason)
+        while key not in self._cached_results:
+            await self._live.park()
+        at = journal_key or key
+        await self._at_wait(True, self._resolved_at.get(at), self._resolved_order.get(at))
+
+    async def _until_woken(self, reason: str) -> None:
+        """Wait for the run's next outcomes, for a call that looks for its own
+        among them (an event wait): suspend the run, or, held, wait until the
+        worker wakes it."""
+        if self._live is None:
+            raise self._waiting(reason)
+        await self._live.park()
+
     def _reach(
         self,
         step_id: str,
@@ -601,7 +629,8 @@ class WorkflowContext:
             self._resolved_at.get(task_id),
             self._resolved_order.get(task_id),
         )
-        if cache_key in self._cached_results:
+
+        def received() -> Any:
             self._observe(task_id)
             cached = self._cached_results[cache_key]
             # A terminal failure arrives as a sentinel: raise it.
@@ -614,6 +643,9 @@ class WorkflowContext:
             ):
                 cached = self._coerce_to_dataclass(cached, return_type)
             return cached
+
+        if cache_key in self._cached_results:
+            return received()
 
         # Task input is sent as JSON bytes inside a Payload.
         input_bytes = json.dumps(kwargs).encode("utf-8") if kwargs else b"{}"
@@ -678,10 +710,10 @@ class WorkflowContext:
 
         self._commands.append({"ScheduleTask": schedule_cmd})
 
-        # Suspend. The native layer schedules the task, and the workflow is
-        # replayed once the task completes.
-
-        raise self._waiting(f"Waiting for task: {task_name}")
+        # The native layer schedules the task. The workflow is replayed once
+        # the task completes, or, held, moves on then.
+        await self._until_resolved(f"Waiting for task: {task_name}", cache_key, task_id)
+        return received()
 
     async def execute(
         self,
@@ -754,7 +786,14 @@ class WorkflowContext:
         # beside a step that suspends (in an asyncio.gather, say) is still
         # running when the workflow suspends, and the worker waits for it so
         # its result goes out with this activation.
-        run = asyncio.ensure_future(self._run_closure(step_name, step_id, sequence, closure))
+        work = self._run_closure(step_name, step_id, sequence, closure)
+        if self._live is not None:
+            # A held run's loop does no I/O: the closure runs on the worker's.
+            run = self._live.outer.create_task(work)
+            self._running_closures.add(run)
+            run.add_done_callback(self._running_closures.discard)
+            return await self._live.bridge(run)  # type: ignore[no-any-return]
+        run = asyncio.ensure_future(work)
         self._running_closures.add(run)
         run.add_done_callback(self._running_closures.discard)
         return await run
@@ -861,7 +900,7 @@ class WorkflowContext:
         )
 
         # On replay, the creation task's journaled result is a serialized SessionInfo.
-        if cache_key in self._cached_results:
+        def opened() -> SessionContext:
             self._observe(task_id)
             cached = self._cached_results[cache_key]
             # A creation that failed (no worker had a free slot in time, say)
@@ -875,6 +914,9 @@ class WorkflowContext:
                 state=SessionState.OPEN,
             )
             return SessionContext(self, info)
+
+        if cache_key in self._cached_results:
+            return opened()
 
         # No cached result — schedule the session creation task
         input_data = CreateSessionInput(
@@ -915,7 +957,8 @@ class WorkflowContext:
 
         self._commands.append({"ScheduleTask": schedule_cmd})
 
-        raise self._waiting(f"Creating session '{session_id}'")
+        await self._until_resolved(f"Creating session '{session_id}'", cache_key, task_id)
+        return opened()
 
     async def sleep(self, duration: timedelta) -> None:
         """Sleep for the specified duration (durable timer).
@@ -963,7 +1006,8 @@ class WorkflowContext:
             }
         )
 
-        raise self._waiting(f"Waiting for timer: {timer_id}")
+        await self._until_resolved(f"Waiting for timer: {timer_id}", cache_key)
+        self._observe(cache_key)
 
     async def execute_child_workflow(
         self,
@@ -1045,19 +1089,24 @@ class WorkflowContext:
             }
         )
 
-        raise self._waiting(f"Starting child workflow: {workflow_type}")
-
-    async def _resolve_child(self, workflow_id: str) -> Any:
-        """A child's result from the journal: returned, raised if the child
-        failed or ended without one, or the workflow suspends until it ends."""
-        cache_key = f"child:{workflow_id}"
-        await self._at_wait(
-            cache_key in self._cached_results,
-            self._resolved_at.get(cache_key),
-            self._resolved_order.get(cache_key),
+        await self._until_resolved(
+            f"Starting child workflow: {workflow_type}", f"child:{workflow_id}"
         )
+        return await self._resolve_child(workflow_id, waited=True)
+
+    async def _resolve_child(self, workflow_id: str, *, waited: bool = False) -> Any:
+        """A child's result from the journal: returned, raised if the child
+        failed or ended without one, or the workflow suspends until it ends.
+        ``waited``: a held run already waited for it."""
+        cache_key = f"child:{workflow_id}"
+        if not waited:
+            await self._at_wait(
+                cache_key in self._cached_results,
+                self._resolved_at.get(cache_key),
+                self._resolved_order.get(cache_key),
+            )
         if cache_key not in self._cached_results:
-            raise self._waiting(f"Waiting for child workflow: {workflow_id}")
+            await self._until_resolved(f"Waiting for child workflow: {workflow_id}", cache_key)
         self._observe(cache_key)
         cached = self._cached_results[cache_key]
         if isinstance(cached, dict) and cached.get(CHILD_FAILED_SENTINEL):
@@ -1138,103 +1187,117 @@ class WorkflowContext:
         # the journal holds this timer whenever an earlier activation parked.
         if timer_id is not None:
             self._reach(timer_id, "timer", duration=timeout)
-        fired = self._cached_results.get(f"timer:{timer_id}") if timer_id else None
-        timer_fired = timer_id is not None and f"timer:{timer_id}" in self._cached_results
-        # A fired marker without a journal position is treated as later than
-        # any event, so a buffered event still wins.
-        fired_at = fired.get("fired_at", math.inf) if isinstance(fired, dict) else math.inf
+        # A held run waits here for its event or deadline, looking again each
+        # time it is woken; the wait is issued once.
+        issued = False
+        while True:
+            fired = self._cached_results.get(f"timer:{timer_id}") if timer_id else None
+            timer_fired = timer_id is not None and f"timer:{timer_id}" in self._cached_results
+            # A fired marker without a journal position is treated as later than
+            # any event, so a buffered event still wins.
+            fired_at = fired.get("fired_at", math.inf) if isinstance(fired, dict) else math.inf
 
-        # Buffered events from the journal are keyed by event_name, not step_id,
-        # and consumed oldest first. Whichever the journal shows first, event or
-        # deadline, decides. An event that landed after the deadline stays for
-        # the next wait, because an earlier activation already took the timeout
-        # branch.
-        buffer_key = f"event_buffer:{event_name}"
-        positions = self._cached_results.get(f"event_positions:{event_name}") or []
-        buffer = self._cached_results.get(buffer_key)
-        # This wait's result is the event or the deadline, whichever the journal
-        # recorded first; if neither came before a cancellation request, the
-        # request is delivered here.
-        received_at: list[int | None] = []
-        received_order: list[int | None] = []
-        if buffer:
-            event_times = self._event_times.get(event_name)
-            received_at.append(event_times[0] if event_times else None)
-            event_orders = self._event_orders.get(event_name)
-            received_order.append(event_orders[0] if event_orders else None)
-        if timer_fired:
-            received_at.append(self._resolved_at.get(f"timer:{timer_id}"))
-            received_order.append(self._resolved_order.get(f"timer:{timer_id}"))
-        known = [at for at in received_at if at is not None]
-        known_order = [order for order in received_order if order is not None]
-        await self._at_wait(
-            bool(received_at),
-            min(known) if known and len(known) == len(received_at) else None,
-            (min(known_order) if known_order and len(known_order) == len(received_order) else None),
-        )
-        if buffer:
-            event_at = positions[0] if positions else -math.inf
-            if not timer_fired or event_at < fired_at:
-                data = buffer.pop(0)
-                if positions:
-                    positions.pop(0)
-                # The workflow's clock moves to when the event was journaled.
-                times = self._event_times.get(event_name)
-                if times:
-                    self._time._advance_to_ms(times.pop(0))
-                orders = self._event_orders.get(event_name)
-                if orders:
-                    self._received_at_order(orders.pop(0))
-                if isinstance(data, list):
-                    data = bytes(data)
-                if data:
-                    try:
-                        return json.loads(data)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        return None
-                return None
+            # Buffered events from the journal are keyed by event_name, not step_id,
+            # and consumed oldest first. Whichever the journal shows first, event or
+            # deadline, decides. An event that landed after the deadline stays for
+            # the next wait, because an earlier activation already took the timeout
+            # branch.
+            buffer_key = f"event_buffer:{event_name}"
+            positions = self._cached_results.get(f"event_positions:{event_name}") or []
+            buffer = self._cached_results.get(buffer_key)
+            # This wait's result is the event or the deadline, whichever the journal
+            # recorded first; if neither came before a cancellation request, the
+            # request is delivered here.
+            received_at: list[int | None] = []
+            received_order: list[int | None] = []
+            if buffer:
+                event_times = self._event_times.get(event_name)
+                received_at.append(event_times[0] if event_times else None)
+                event_orders = self._event_orders.get(event_name)
+                received_order.append(event_orders[0] if event_orders else None)
+            if timer_fired:
+                received_at.append(self._resolved_at.get(f"timer:{timer_id}"))
+                received_order.append(self._resolved_order.get(f"timer:{timer_id}"))
+            known = [at for at in received_at if at is not None]
+            known_order = [order for order in received_order if order is not None]
+            await self._at_wait(
+                bool(received_at),
+                min(known) if known and len(known) == len(received_at) else None,
+                (
+                    min(known_order)
+                    if known_order and len(known_order) == len(received_order)
+                    else None
+                ),
+            )
+            if buffer:
+                event_at = positions[0] if positions else -math.inf
+                if not timer_fired or event_at < fired_at:
+                    data = buffer.pop(0)
+                    if positions:
+                        positions.pop(0)
+                    # The workflow's clock moves to when the event was journaled.
+                    times = self._event_times.get(event_name)
+                    if times:
+                        self._time._advance_to_ms(times.pop(0))
+                    orders = self._event_orders.get(event_name)
+                    if orders:
+                        self._received_at_order(orders.pop(0))
+                    if isinstance(data, list):
+                        data = bytes(data)
+                    if data:
+                        try:
+                            return json.loads(data)
+                        except (json.JSONDecodeError, UnicodeDecodeError):
+                            return None
+                    return None
 
-        if timer_fired:
-            self._observe(f"timer:{timer_id}")
-            raise TimeoutError(f"Timed out waiting for event: {event_name}")
+            if timer_fired:
+                self._observe(f"timer:{timer_id}")
+                raise TimeoutError(f"Timed out waiting for event: {event_name}")
 
-        self._commands.append(
-            {
-                "WaitForEvent": {
-                    "sequence": wait_sequence or 0,
-                    "step_id": (
-                        self._step_id("await", wait_sequence, "")
-                        if wait_sequence is not None
-                        else f"event_{event_name}"
-                    ),
-                    "event_name": event_name,
-                    "timeout_ms": int(timeout.total_seconds() * 1000) if timeout else None,
-                }
-            }
-        )
-        if timeout:
-            # The deadline timer is not cancelled if the event wins. For a
-            # finished workflow the engine marks the timer done without
-            # journaling it; for an unfinished one it costs a single extra
-            # replay.
-            total = timeout.total_seconds()
-            secs = int(total)
-            nanos = int(round((total - secs) * 1_000_000_000))
-            # Under this SDK's own scheme the sequence only labels the
-            # command; the counter is not advanced (see above).
+            if issued:
+                await self._until_woken(f"Waiting for event: {event_name}")
+                continue
+            issued = True
             self._commands.append(
                 {
-                    "StartTimer": {
-                        "sequence": (
-                            timer_sequence if timer_sequence is not None else self._step_sequence
+                    "WaitForEvent": {
+                        "sequence": wait_sequence or 0,
+                        "step_id": (
+                            self._step_id("await", wait_sequence, "")
+                            if wait_sequence is not None
+                            else f"event_{event_name}"
                         ),
-                        "timer_id": timer_id,
-                        "duration": {"secs": secs, "nanos": nanos},
+                        "event_name": event_name,
+                        "timeout_ms": int(timeout.total_seconds() * 1000) if timeout else None,
                     }
                 }
             )
+            if timeout:
+                # The deadline timer is not cancelled if the event wins. For a
+                # finished workflow the engine marks the timer done without
+                # journaling it; for an unfinished one it costs a single extra
+                # replay.
+                total = timeout.total_seconds()
+                secs = int(total)
+                nanos = int(round((total - secs) * 1_000_000_000))
+                # Under this SDK's own scheme the sequence only labels the
+                # command; the counter is not advanced (see above).
+                self._commands.append(
+                    {
+                        "StartTimer": {
+                            "sequence": (
+                                timer_sequence
+                                if timer_sequence is not None
+                                else self._step_sequence
+                            ),
+                            "timer_id": timer_id,
+                            "duration": {"secs": secs, "nanos": nanos},
+                        }
+                    }
+                )
 
-        raise self._waiting(f"Waiting for event: {event_name}")
+            await self._until_woken(f"Waiting for event: {event_name}")
 
     def _event_timeout_timer_id(self, event_name: str) -> str:
         n = self._event_timeout_waits.get(event_name, 0) + 1
@@ -1393,7 +1456,8 @@ class WorkflowContext:
             }
         )
 
-        raise self._waiting(f"Waiting for timer: {timer_id}")
+        await self._until_resolved(f"Waiting for timer: {timer_id}", cache_key)
+        self._observe(cache_key)
 
     # ── Fire-and-Forget Child Workflows ──────────────────────────────
 
@@ -1741,6 +1805,29 @@ class WorkflowContext:
                 self._resolved_order[key] = order
         for name, orders in (times.get("event_orders") or {}).items():
             self._event_orders[name] = [o for o in orders if isinstance(o, int)]
+
+    def _add_outcomes(
+        self, results: dict[str, Any], times: dict[str, Any], children: list[str]
+    ) -> None:
+        """Add the outcomes of a continuation to those the run already holds
+        (internal; the worker calls it for a run it holds). Events join those
+        not yet received, after them; an outcome already held keeps where and
+        when it was first journaled."""
+        for key, value in results.items():
+            held = self._cached_results.get(key)
+            if key.startswith(("event_buffer:", "event_positions:")) and isinstance(held, list):
+                held.extend(value)
+            else:
+                self._cached_results[key] = value
+        for key, at_ms in (times.get("resolved_at") or {}).items():
+            self._resolved_at.setdefault(key, at_ms)
+        for key, order in (times.get("resolved_order") or {}).items():
+            self._resolved_order.setdefault(key, order)
+        for name, at in (times.get("events") or {}).items():
+            self._event_times.setdefault(name, []).extend(at)
+        for name, orders in (times.get("event_orders") or {}).items():
+            self._event_orders.setdefault(name, []).extend(orders)
+        self._journaled_children.update(children)
 
     def _clear_commands(self) -> None:
         """Clear commands (internal)."""

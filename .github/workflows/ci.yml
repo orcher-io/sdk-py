@@ -88,6 +88,12 @@ jobs:
         run: python -c "import orcher._native"
       - name: Test
         run: python -m pytest -rs
+      - name: Test with live runs
+        # Every run the tests drive through activations again, its code held
+        # between them and sent only its new outcomes (orcher.worker.live).
+        run: python -m pytest -q
+        env:
+          ORCHER_TEST_LIVE_RUNS: "16"
       - name: Test the native crate
         # The crate's own unit tests, linked against the virtual environment's
         # Python: the extension-module feature, which leaves libpython

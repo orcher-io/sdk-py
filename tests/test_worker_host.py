@@ -167,6 +167,7 @@ async def test_the_host_is_started_with_the_workers_configuration() -> None:
         "actor_pollers": 8,
         "max_sessions": 10,
         "shutdown_grace_ms": 2_500,
+        "max_live_runs": 0,
         "sdk_name": "python",
         "sdk_version": __version__,
     }
