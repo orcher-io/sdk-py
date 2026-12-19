@@ -174,6 +174,9 @@ def load_activation(activation: kernel.RunActivation, namespace: str) -> LoadedA
                 "undecodable",
             )
         ctx._bind_kernel_scheme(started.history_lineage, bytes(started.random_seed))
+    # What places a `patched` call: the markers the history holds and every
+    # step it records, sent whole on every activation.
+    ctx._set_history_marks(list(activation.recorded_patches), list(activation.recorded_steps))
 
     read = _read_resolutions(ctx, resolutions)
     if read.cancel_order is not None:
@@ -220,6 +223,9 @@ def continue_activation(activation: kernel.RunActivation, ctx: WorkflowContext) 
             raise ProtocolRefusalError(
                 f"a continuation that carries {what} is run from the start", "run_not_held"
             )
+    # The history's marks as they stand now: the steps recorded since the
+    # last activation are ones the held code issued.
+    ctx._set_history_marks(list(activation.recorded_patches), list(activation.recorded_steps))
     read = _read_resolutions(ctx, resolutions)
     ctx._add_outcomes(
         read.cached,
@@ -507,7 +513,8 @@ def kernel_commands(
 ) -> list[kernel.Command]:
     """Every durable call, in issue order: the new commands as issued, with the
     steps answered from history (reached, but not issued) marked satisfied in
-    their place among them.
+    their place among them, and each ``patched`` answer in its place. What was
+    reached before a command that ends the run goes ahead of it.
 
     Raises:
         ProtocolRefusalError: A command the kernel protocol cannot carry.
@@ -532,9 +539,15 @@ def kernel_commands(
         step = _step_of(command)
         if step is not None:
             satisfied_up_to(step)
+        elif _ENDS_RUN.intersection(command):
+            satisfied_up_to(None)
         out.append(_kernel_command(command))
     satisfied_up_to(None)
     return out
+
+
+# The commands that end the run.
+_ENDS_RUN = frozenset({"CompleteWorkflow", "CancelWorkflowExecution", "RestartFresh"})
 
 
 def _step_of(command: dict[str, Any]) -> tuple[str, str] | None:
@@ -563,6 +576,22 @@ def _satisfied(step: tuple[str, str]) -> kernel.Command:
     (the task type, the timer's length, the child's workflow type), which
     sdk-core compares with what the journal recorded. No payloads."""
     kind, step_id = step
+    if kind == "patch":
+        # Not a step: the answer goes as it was given, for sdk-core to hold to
+        # the patch rule, and records a marker when it is the first to take
+        # the new path.
+        return kernel.Command(
+            seq=getattr(step, "sequence", 0),
+            patch=kernel.Patch(patch_id=step_id, taken=getattr(step, "taken", False)),
+        )
+    if kind == "value":
+        # A value read back: its id, no outcome.
+        return kernel.Command(
+            seq=_kernel_sequence("value", step_id),
+            satisfied=True,
+            step_id=step_id,
+            record_value=kernel.RecordValue(),
+        )
     work_type = getattr(step, "work_type", None) or ""
     if kind == "timer":
         length: timedelta | None = getattr(step, "duration", None)

@@ -21,20 +21,19 @@ _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'kernel_pb2', _globals)
 if _descriptor._USE_C_DESCRIPTORS == False:
-
   DESCRIPTOR._options = None
-  _PAYLOAD_METADATAENTRY._options = None
-  _PAYLOAD_METADATAENTRY._serialized_options = b'8\001'
-  _RUNSTARTED_HEADERSENTRY._options = None
-  _RUNSTARTED_HEADERSENTRY._serialized_options = b'8\001'
-  _RUNTASK_HEADERSENTRY._options = None
-  _RUNTASK_HEADERSENTRY._serialized_options = b'8\001'
-  _STARTCHILD_HEADERSENTRY._options = None
-  _STARTCHILD_HEADERSENTRY._serialized_options = b'8\001'
-  _SENDEVENT_HEADERSENTRY._options = None
-  _SENDEVENT_HEADERSENTRY._serialized_options = b'8\001'
-  _UPSERTLABELS_LABELSENTRY._options = None
-  _UPSERTLABELS_LABELSENTRY._serialized_options = b'8\001'
+  _globals['_PAYLOAD_METADATAENTRY']._options = None
+  _globals['_PAYLOAD_METADATAENTRY']._serialized_options = b'8\001'
+  _globals['_RUNSTARTED_HEADERSENTRY']._options = None
+  _globals['_RUNSTARTED_HEADERSENTRY']._serialized_options = b'8\001'
+  _globals['_RUNTASK_HEADERSENTRY']._options = None
+  _globals['_RUNTASK_HEADERSENTRY']._serialized_options = b'8\001'
+  _globals['_STARTCHILD_HEADERSENTRY']._options = None
+  _globals['_STARTCHILD_HEADERSENTRY']._serialized_options = b'8\001'
+  _globals['_SENDEVENT_HEADERSENTRY']._options = None
+  _globals['_SENDEVENT_HEADERSENTRY']._serialized_options = b'8\001'
+  _globals['_UPSERTLABELS_LABELSENTRY']._options = None
+  _globals['_UPSERTLABELS_LABELSENTRY']._serialized_options = b'8\001'
   _globals['_STEPIDSCHEME']._serialized_start=6838
   _globals['_STEPIDSCHEME']._serialized_end=7003
   _globals['_FAILURECODE']._serialized_start=7006

@@ -378,6 +378,27 @@ async def invoice(ctx: WorkflowContext, customer: str) -> str:
 </details>
 
 <details>
+<summary><b>Changing a workflow</b>: runs in flight keep their path</summary>
+
+<br />
+
+Guard a change with `ctx.patched("id")`. Runs that already passed that point on the
+old code replay the old path; new runs, and runs that reach the point for the first
+time, take the new one, and the engine labels them `orcher.patch.<id>`:
+
+```python
+@workflow(name="checkout")
+async def checkout(ctx: WorkflowContext, order: str) -> str:
+    if ctx.patched("fraud-check"):
+        await ctx.execute_task(check_fraud, order=order)
+    return await ctx.execute_task(charge, order=order)
+```
+
+Once no run without the label is left, drop the old branch.
+
+</details>
+
+<details>
 <summary><b>Testing</b>: run workflows in memory</summary>
 
 <br />
