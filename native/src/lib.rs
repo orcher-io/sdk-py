@@ -105,6 +105,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_health_check, m)?)?;
     m.add_function(wrap_pyfunction!(kernel::_kernel_resolve, m)?)?;
     m.add_function(wrap_pyfunction!(kernel::_kernel_execution_result, m)?)?;
+    m.add_function(wrap_pyfunction!(kernel::_kernel_check, m)?)?;
+    m.add_function(wrap_pyfunction!(kernel::_kernel_carries_whole_journal, m)?)?;
 
     // Types
     m.add_class::<types::PyPayload>()?;
