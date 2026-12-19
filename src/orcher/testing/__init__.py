@@ -39,6 +39,7 @@ from orcher.testing.builders import (
 )
 from orcher.testing.environment import TestWorkflowEnvironment
 from orcher.testing.mocks import MockTaskBuilder, MockTaskRegistry
+from orcher.testing.replay import ReplayedRun, ReplayOutcome, ReplayReport, replay_histories
 from orcher.testing.time_controller import TimeController
 from orcher.testing.types import (
     ExecutionStatus,
@@ -72,6 +73,11 @@ __all__ = [
     "WorkflowTestEnvOptions",
     "WorkflowExecutionOptions",
     "TestEnvStats",
+    # Replaying recorded runs
+    "replay_histories",
+    "ReplayReport",
+    "ReplayedRun",
+    "ReplayOutcome",
     # Aliases
     "TestEnvOptions",
     "TestWorkflowOptions",

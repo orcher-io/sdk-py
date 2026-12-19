@@ -33,6 +33,18 @@ def _kernel_execution_result(run_id: str, result: bytes) -> str:
     """
     ...
 
+def _kernel_check(poll_response: bytes, result: bytes) -> list[str]:
+    """The answer to a recorded activation, checked against the history the
+    activation carried: each way the code no longer replays it, described.
+    Empty when it replays. Raises ``ValueError`` for bytes that are not the
+    messages."""
+    ...
+
+def _kernel_carries_whole_journal(poll_response: bytes) -> bool:
+    """Whether a recorded activation carries its run's whole journal, and so is
+    a history a replay can start from."""
+    ...
+
 # =============================================================================
 # Core Types
 # =============================================================================
