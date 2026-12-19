@@ -294,6 +294,21 @@ impl PyWorkerHost {
         })
     }
 
+    /// `checkpoint_activation(progress: bytes) -> None`
+    ///
+    /// Hands over the calls the workflow's code has made so far in an
+    /// activation it is still running, an encoded `RunActivationResult` whose
+    /// commands are every call so far, in issue order, as the answer will
+    /// carry them. Call it when an inline step finishes: the engine records
+    /// its result at once, so a crash later in the activation does not run
+    /// the step again. Never waits. Raises `ValueError` for bytes that are not
+    /// one, and `RuntimeError` for an activation the host does not hold.
+    fn checkpoint_activation(&self, progress: &[u8]) -> PyResult<()> {
+        self.encoded
+            .checkpoint_activation(progress)
+            .map_err(|e| answer_error("the calls made so far were not taken", e))
+    }
+
     /// `next_task() -> Awaitable[bytes | None]`
     ///
     /// The next task, an encoded `TaskAssignment`; `None` once the worker has

@@ -289,6 +289,9 @@ class WorkflowContext:
 
         # Closures started in this activation that have not settled yet.
         self._running_closures: set[asyncio.Future[Any]] = set()
+        # Told when a closure finishes, to hand its result over at once
+        # (internal): the worker sets it.
+        self._on_step_finished: Callable[[WorkflowContext], None] | None = None
 
         # Cached results from previous execution (for replay)
         self._cached_results: dict[str, Any] = {}
@@ -775,6 +778,11 @@ class WorkflowContext:
             }
         )
         self._cached_results[f"task:{step_id}"] = result
+        # Its result goes to the engine with the activation's answer, and
+        # ahead of it now, where the engine records it at once, so a crash
+        # later in the activation does not run the closure again.
+        if self._on_step_finished is not None:
+            self._on_step_finished(self)
         return result
 
     async def _closures_settled(self) -> None:
@@ -1589,6 +1597,16 @@ class WorkflowContext:
         commands, self._commands = self._commands, []
         results = [c for c in commands if "RecordStepResult" in c]
         return results + [c for c in commands if "RecordStepResult" not in c]
+
+    def _commands_so_far(self) -> list[dict[str, Any]]:
+        """The activation's commands so far, in the order ``_take_commands``
+        takes them, left in place (internal)."""
+        results = [c for c in self._commands if "RecordStepResult" in c]
+        return results + [c for c in self._commands if "RecordStepResult" not in c]
+
+    def _reached_so_far(self) -> list[ReachedStep]:
+        """The steps the code has reached so far, left in place (internal)."""
+        return list(self._reached_steps)
 
     def is_cancel_requested(self) -> bool:
         """Whether the workflow has been told it is being cancelled.
