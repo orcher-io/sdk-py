@@ -65,6 +65,12 @@ class RunLoop(asyncio.AbstractEventLoop):
         before returning.
         """
         outer = asyncio.events._get_running_loop()
+        # The worker's task steps this loop from inside itself. From Python
+        # 3.14 a thread runs one task at a time, whatever its loop, so the
+        # worker's task steps aside while the run's tasks run.
+        stepping = asyncio.current_task(outer) if outer is not None else None
+        if stepping is not None:
+            asyncio.tasks._leave_task(outer, stepping)
         asyncio.events._set_running_loop(self)
         self._running = True
         try:
@@ -75,6 +81,8 @@ class RunLoop(asyncio.AbstractEventLoop):
         finally:
             self._running = False
             asyncio.events._set_running_loop(outer)
+            if stepping is not None:
+                asyncio.tasks._enter_task(outer, stepping)
 
     def has_ready(self) -> bool:
         return bool(self._ready)
