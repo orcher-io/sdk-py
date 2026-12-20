@@ -46,6 +46,10 @@ class FakeHost:
         self.results: list[tuple[bytes, Any]] = []
         self.answered = asyncio.Event()
         self.stopped = False
+        self.pressure: list[bytes] = []
+
+    def report_pressure(self, report: bytes) -> None:
+        self.pressure.append(report)
 
     async def next_activation(self) -> bytes | None:
         return await self.activations.get()
@@ -168,6 +172,10 @@ async def test_the_host_is_started_with_the_workers_configuration() -> None:
         "max_sessions": 10,
         "shutdown_grace_ms": 2_500,
         "max_live_runs": 0,
+        "max_loop_delay_ms": None,
+        "max_queue_depth": None,
+        "max_memory_bytes": None,
+        "max_cpu": None,
         "verify_activations": True,
         "sdk_name": "python",
         "sdk_version": __version__,
@@ -278,3 +286,34 @@ async def test_shutdown_with_a_timeout_says_the_timeout_is_ignored() -> None:
     worker = make_worker()
     with pytest.warns(DeprecationWarning, match="timeout_ms"):
         await worker.shutdown(timeout_ms=5)
+
+
+async def test_with_a_loop_limit_the_worker_reports_its_loop_to_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from orcher.worker import pressure
+
+    monkeypatch.setattr(pressure, "REPORT_EVERY", 0.01)
+    worker = make_worker(max_loop_delay_ms=500)
+    host = FakeHost()
+    running, _ = await started(worker, host)
+    while not host.pressure:
+        await asyncio.sleep(0.01)
+    await worker.shutdown()
+    await running
+    assert worker._pressure_reporter is None
+
+
+async def test_without_a_loop_limit_the_worker_reports_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from orcher.worker import pressure
+
+    monkeypatch.setattr(pressure, "REPORT_EVERY", 0.01)
+    worker = make_worker(max_cpu=0.9)
+    host = FakeHost()
+    running, _ = await started(worker, host)
+    await asyncio.sleep(0.05)
+    await worker.shutdown()
+    await running
+    assert host.pressure == []

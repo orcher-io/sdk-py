@@ -85,6 +85,7 @@ class WorkerBuilder:
         # Read from the environment like ORCHER_VERSION_ID, so a deployment
         # turns live runs on whether the worker is built here or by from_env.
         self._max_live_runs: int = int(os.environ.get("ORCHER_MAX_LIVE_RUNS") or "0")
+        self._pressure_limits: dict[str, Any] = {}
         # Default from the environment, matching WorkerConfig.from_env and the
         # other SDKs. The release id usually comes from CI, so ORCHER_VERSION_ID
         # must work whether the worker is built here or by from_env. An
@@ -291,6 +292,36 @@ class WorkerBuilder:
             Builder instance for chaining
         """
         self._max_sessions = max_count
+        return self
+
+    def pressure_limits(
+        self,
+        *,
+        max_loop_delay_ms: int | None = None,
+        max_queue_depth: int | None = None,
+        max_memory_bytes: int | None = None,
+        max_cpu: float | None = None,
+    ) -> WorkerBuilder:
+        """Stop claiming new work while the worker is over one of these limits
+        (default: none). Work in hand goes on, and claiming resumes once every
+        signal is back under 80% of its limit. See ``WorkerConfig.max_loop_delay_ms``
+        and the fields after it.
+
+        Args:
+            max_loop_delay_ms: How late the event loop may run, in milliseconds
+            max_queue_depth: How many callbacks may wait to run on the loop
+            max_memory_bytes: How much memory the process may hold
+            max_cpu: How much of the machine's CPU the process may use, 0 to 1
+
+        Returns:
+            Builder instance for chaining
+        """
+        self._pressure_limits = {
+            "max_loop_delay_ms": max_loop_delay_ms,
+            "max_queue_depth": max_queue_depth,
+            "max_memory_bytes": max_memory_bytes,
+            "max_cpu": max_cpu,
+        }
         return self
 
     def max_live_runs(self, max_count: int) -> WorkerBuilder:
@@ -716,6 +747,7 @@ class WorkerBuilder:
             "max_concurrent_actor_operations": self._max_concurrent_actor_operations,
             "max_sessions": self._max_sessions,
             "max_live_runs": self._max_live_runs,
+            **self._pressure_limits,
         }
 
         if self._identity:

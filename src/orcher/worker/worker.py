@@ -83,6 +83,7 @@ from orcher.worker.activation import (
 )
 from orcher.worker.config import WorkerConfig
 from orcher.worker.live import HeldRun, LiveRuns, LiveWaits, RunLoop
+from orcher.worker.pressure import report_pressure
 
 logger = logging.getLogger(__name__)
 
@@ -409,6 +410,8 @@ class Worker:
             LiveRuns() if config.max_live_runs > 0 else None
         )
         self._start_time: datetime | None = None
+        # Reports the event loop's pressure to the host while it runs.
+        self._pressure_reporter: asyncio.Task[None] | None = None
         self._stop_time: datetime | None = None
 
         # Executor for sync tasks (CPU-bound or blocking I/O)
@@ -769,6 +772,10 @@ class Worker:
             "max_sessions": config.max_sessions,
             "shutdown_grace_ms": config.shutdown_grace_time_ms,
             "max_live_runs": config.max_live_runs,
+            "max_loop_delay_ms": config.max_loop_delay_ms,
+            "max_queue_depth": config.max_queue_depth,
+            "max_memory_bytes": config.max_memory_bytes,
+            "max_cpu": config.max_cpu,
             # This SDK runs no closure the history does not record when an
             # activation is a release check's, so the worker can take part in
             # checks of its release.
@@ -825,6 +832,15 @@ class Worker:
                 native_payload_seal(native, self._config.encryption, self._config.compression),
             )
             logger.debug("Worker host started")
+            # The event loop's own signal, when sdk-core is to stop claiming
+            # work by it: the process's CPU and memory it samples itself.
+            if (
+                self._config.max_loop_delay_ms is not None
+                or self._config.max_queue_depth is not None
+            ):
+                self._pressure_reporter = asyncio.get_running_loop().create_task(
+                    report_pressure(self._host)
+                )
         else:
             logger.warning("Native module not available, running in mock mode")
 
@@ -1848,6 +1864,10 @@ class Worker:
         # down. This covers paths that skip that, such as a cancelled run: a
         # host dropped without stopping would leave the work it holds claimed
         # on the engine until the claim timed out.
+        if self._pressure_reporter is not None:
+            self._pressure_reporter.cancel()
+            self._pressure_reporter = None
+
         if self._host is not None:
             try:
                 await self._host.shutdown()

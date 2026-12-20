@@ -7,9 +7,13 @@ Defines the WorkerConfig dataclass that configures the Worker runtime.
 import os
 import uuid
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import TypeVar
 
 from orcher.encryption import Compression, Encryption, check_compression, check_encryption
+
+_T = TypeVar("_T")
 
 # The defaults of the options the worker no longer uses, which it warns about
 # when they are set to anything else.
@@ -49,6 +53,13 @@ def _generate_identity() -> str:
     hostname = os.uname().nodename
     pid = os.getpid()
     return f"service-{hostname}-{pid}-{uuid.uuid4().hex[:8]}"
+
+
+def _optional(value: str | None, parse: Callable[[str], _T]) -> _T | None:
+    """``value`` parsed, or None when unset or blank."""
+    if value is None or not value.strip():
+        return None
+    return parse(value.strip())
 
 
 def _undeclared_if_blank(value: str | None) -> str | None:
@@ -93,6 +104,20 @@ class WorkerConfig:
             another only once idle for a minute. A run not kept (a new worker,
             one that gave up its place) runs from the start as before.
             from_env reads it from {prefix}MAX_LIVE_RUNS.
+        max_loop_delay_ms: Stop claiming new work while the asyncio event loop
+            runs later than this, in milliseconds (default: None, no limit).
+            Work in hand goes on; claiming resumes once the delay is back under
+            80% of it. The worker measures the delay every second.
+            {prefix}MAX_LOOP_DELAY_MS.
+        max_queue_depth: Stop claiming new work while more than this many
+            callbacks wait to run on the event loop (default: None, no limit).
+            {prefix}MAX_QUEUE_DEPTH.
+        max_memory_bytes: Stop claiming new work while the process holds more
+            memory than this, in bytes (default: None, no limit).
+            {prefix}MAX_MEMORY_BYTES.
+        max_cpu: Stop claiming new work while the process uses more than this
+            share of the machine's CPUs, from 0 to 1 (default: None, no limit).
+            {prefix}MAX_CPU.
         shutdown_grace_time_ms: How long a stopping worker gives the work it is
             running to finish, in milliseconds (default: 30000). Workflow
             activations still unfinished after it are handed back to the
@@ -166,6 +191,12 @@ class WorkerConfig:
 
     # Runs kept suspended between activations; 0 keeps none.
     max_live_runs: int = 0
+
+    # Pressure: over any of these the worker claims no new work. None: no limit.
+    max_loop_delay_ms: int | None = None
+    max_queue_depth: int | None = None
+    max_memory_bytes: int | None = None
+    max_cpu: float | None = None
 
     # Shutdown configuration
     shutdown_grace_time_ms: int = 30000
@@ -247,6 +278,14 @@ class WorkerConfig:
         if self.max_live_runs < 0:
             raise ValueError("max_live_runs must be >= 0")
 
+        for name in ("max_loop_delay_ms", "max_queue_depth", "max_memory_bytes"):
+            value = getattr(self, name)
+            if value is not None and value < 0:
+                raise ValueError(f"{name} must be >= 0")
+
+        if self.max_cpu is not None and not 0 < self.max_cpu <= 1:
+            raise ValueError("max_cpu must be greater than 0 and at most 1")
+
         if self.force_shutdown_timeout_ms < 0:
             raise ValueError("force_shutdown_timeout_ms must be >= 0")
 
@@ -319,6 +358,10 @@ class WorkerConfig:
             task_poller_count=int(os.environ.get(f"{prefix}TASK_POLLER_COUNT", "4")),
             shutdown_grace_time_ms=int(os.environ.get(f"{prefix}SHUTDOWN_GRACE_TIME_MS", "30000")),
             max_live_runs=int(os.environ.get(f"{prefix}MAX_LIVE_RUNS", "0")),
+            max_loop_delay_ms=_optional(os.environ.get(f"{prefix}MAX_LOOP_DELAY_MS"), int),
+            max_queue_depth=_optional(os.environ.get(f"{prefix}MAX_QUEUE_DEPTH"), int),
+            max_memory_bytes=_optional(os.environ.get(f"{prefix}MAX_MEMORY_BYTES"), int),
+            max_cpu=_optional(os.environ.get(f"{prefix}MAX_CPU"), float),
             force_shutdown_timeout_ms=int(
                 os.environ.get(f"{prefix}FORCE_SHUTDOWN_TIMEOUT_MS", "60000")
             ),
