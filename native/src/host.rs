@@ -28,7 +28,9 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use orcher_sdk_core::payload::PayloadSeal;
-use orcher_sdk_core::{ActorHandler, EncodedHost, Host, HostConfig, Registrations, StateScope};
+use orcher_sdk_core::{
+    ActorHandler, EncodedHost, Host, HostConfig, PressureLimits, Registrations, StateScope,
+};
 use pyo3::exceptions::{PyRuntimeError, PyStopIteration, PyValueError};
 use pyo3::prelude::*;
 use pyo3::IntoPyObjectExt;
@@ -109,6 +111,10 @@ struct ConfigJson {
     shutdown_grace_ms: Option<u64>,
     max_live_runs: Option<usize>,
     verify_activations: Option<bool>,
+    max_loop_delay_ms: Option<u64>,
+    max_queue_depth: Option<u32>,
+    max_memory_bytes: Option<u64>,
+    max_cpu: Option<f64>,
     sdk_name: Option<String>,
     sdk_version: Option<String>,
 }
@@ -230,6 +236,22 @@ impl ConfigJson {
         if self.verify_activations == Some(true) {
             config = config.with_verify_activations();
         }
+        // Over any of these the worker claims no new work; the loop delay and
+        // queue depth are what the worker reports (`orcher.worker.pressure`).
+        let mut limits = PressureLimits::new();
+        if let Some(ms) = self.max_loop_delay_ms {
+            limits = limits.with_max_loop_delay(Duration::from_millis(ms));
+        }
+        if let Some(depth) = self.max_queue_depth {
+            limits = limits.with_max_queue_depth(depth);
+        }
+        if let Some(bytes) = self.max_memory_bytes {
+            limits = limits.with_max_memory_bytes(bytes);
+        }
+        if let Some(share) = self.max_cpu {
+            limits = limits.with_max_cpu(share);
+        }
+        config = config.with_pressure_limits(limits);
         if let Some(seal) = payload_seal {
             config.connection = config.connection.with_payload_seal(seal);
         }
@@ -379,6 +401,18 @@ impl PyWorkerHost {
     /// full one. Never waits.
     fn release_run(&self, run_id: &str) {
         self.encoded.release_run(run_id);
+    }
+
+    /// `report_pressure(pressure: bytes) -> None`
+    ///
+    /// How loaded the event loop is, an encoded `Pressure`: with a loop
+    /// delay or queue depth limit set, the worker claims no new work while a
+    /// report is over one. Never waits. Raises `ValueError` for bytes that
+    /// are not one.
+    fn report_pressure(&self, pressure: &[u8]) -> PyResult<()> {
+        self.encoded
+            .report_pressure(pressure)
+            .map_err(|e| PyValueError::new_err(format!("not a pressure report: {e}")))
     }
 
     /// `next_task() -> Awaitable[bytes | None]`
@@ -646,6 +680,10 @@ mod tests {
                 "shutdown_grace_ms": 2500,
                 "max_live_runs": 7,
                 "verify_activations": true,
+                "max_loop_delay_ms": 250,
+                "max_queue_depth": 40,
+                "max_memory_bytes": 1000,
+                "max_cpu": 0.5,
                 "sdk_name": "python",
                 "sdk_version": "1.2.3"
             }"#,
@@ -680,6 +718,14 @@ mod tests {
         assert_eq!(config.max_live_runs, 7);
         assert!(config.kernel_holds_live_runs);
         assert!(config.verify_activations);
+        assert_eq!(
+            config.pressure_limits,
+            PressureLimits::new()
+                .with_max_loop_delay(Duration::from_millis(250))
+                .with_max_queue_depth(40)
+                .with_max_memory_bytes(1000)
+                .with_max_cpu(0.5)
+        );
         assert_eq!(
             (config.sdk_name.as_str(), config.sdk_version.as_str()),
             ("python", "1.2.3")
