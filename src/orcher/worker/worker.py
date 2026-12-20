@@ -406,7 +406,7 @@ class Worker:
         self._state = WorkerState.STOPPED
         # The runs the worker holds between activations, if it holds any.
         self._live_runs: LiveRuns | None = (
-            LiveRuns(config.max_live_runs, self._release_run) if config.max_live_runs > 0 else None
+            LiveRuns() if config.max_live_runs > 0 else None
         )
         self._start_time: datetime | None = None
         self._stop_time: datetime | None = None
@@ -643,12 +643,6 @@ class Worker:
             max_concurrent_workflows=self._config.max_concurrent_workflow_executions,
             max_concurrent_tasks=self._config.max_concurrent_task_executions,
         )
-
-    def _release_run(self, run_id: str) -> None:
-        """Tell the host the worker no longer holds ``run_id``, so its next
-        activation is a full one."""
-        if self._host is not None:
-            self._host.release_run(run_id)
 
     def _get_host(self) -> Any:
         """Get the worker host, raising if the worker has not started."""
@@ -1052,6 +1046,11 @@ class Worker:
         # the code being checked, which need not be the code running it: it
         # neither takes nor leaves the run's held code.
         verify = activation.mode == kernel_pb2.ACTIVATION_MODE_VERIFY
+        if live is not None:
+            # sdk-core gave these runs' places to others: their next
+            # activations come whole.
+            for released in activation.release_runs:
+                live.drop(released)
         held = live.take(activation.run.run_id) if live is not None and not verify else None
         if activation.continues and (
             held is None or held.last_sequence != activation.resumes_after
@@ -1089,10 +1088,16 @@ class Worker:
         if held is not None:
             # Every call that waits looks again for its outcome.
             held.waits.wake()
-        elif live is not None and not loaded.updates and not loaded.context._verify:
-            # Held from here on, unless it ends now. An activation that answers
-            # an update is not: the engine journals the update where it puts
-            # the answer, so the code is replayed to apply it there.
+        elif (
+            live is not None
+            and activation.hold
+            and not loaded.updates
+            and not loaded.context._verify
+        ):
+            # Held from here on, as sdk-core says, unless it ends now. An
+            # activation that answers an update is not: the engine journals
+            # the update where it puts the answer, so the code is replayed to
+            # apply it there.
             loaded.context._live = LiveWaits(
                 RunLoop(),  # type: ignore[abstract]  # it does no I/O
                 asyncio.get_running_loop(),
@@ -1108,7 +1113,7 @@ class Worker:
             held=held,
         )
         if run.held is not None:
-            if run.failure is None and not run.held.task.done():
+            if run.failure is None and activation.hold and not run.held.task.done():
                 if activation.resolutions:
                     run.held.last_sequence = max(r.sequence for r in activation.resolutions)
                 live.keep(run.held)  # type: ignore[union-attr]

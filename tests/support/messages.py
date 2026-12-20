@@ -126,6 +126,8 @@ def message(spec: dict[str, Any]) -> kernel.RunActivation:
         ],
         continues=bool(spec.get("continues")),
         resumes_after=int(spec.get("resumes_after") or 0),
+        hold=bool(spec.get("hold")),
+        release_runs=list(spec.get("release_runs") or []),
     )
 
 
