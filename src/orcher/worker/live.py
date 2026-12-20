@@ -294,13 +294,17 @@ class HeldRun:
 
 
 class LiveRuns:
-    """The runs this worker holds, at most ``max_runs``, the least recently
-    activated dropped first."""
+    """The runs this worker holds between activations.
 
-    def __init__(self, max_runs: int, release: Callable[[str], None]) -> None:
-        self.max_runs = max_runs
-        self._release = release
-        self._runs: collections.OrderedDict[str, HeldRun] = collections.OrderedDict()
+    sdk-core decides which runs are held (``kernel_holds_live_runs``): an
+    activation says whether to hold its run once it waits, and names the runs
+    to release, whose places sdk-core gave to other runs.
+    The worker evicts no run on its own, so a cap below the number of active
+    runs keeps the runs it holds rather than trading them away.
+    """
+
+    def __init__(self) -> None:
+        self._runs: dict[str, HeldRun] = {}
 
     def __len__(self) -> int:
         return len(self._runs)
@@ -311,14 +315,10 @@ class LiveRuns:
 
     def keep(self, run: HeldRun) -> None:
         self._runs[run.run_id] = run
-        self._runs.move_to_end(run.run_id)
-        while len(self._runs) > self.max_runs:
-            _, oldest = self._runs.popitem(last=False)
-            oldest.evict()
-            self._release(oldest.run_id)
 
     def drop(self, run_id: str) -> None:
-        """Drop a run, if held; sdk-core already sends it whole."""
+        """Drop a run, if held: sdk-core released it, and sends its next
+        activation whole."""
         run = self._runs.pop(run_id, None)
         if run is not None:
             run.evict()

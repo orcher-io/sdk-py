@@ -66,15 +66,15 @@ async def test_a_held_run_goes_on_from_where_it_waited() -> None:
     assert len(engine.worker._live_runs) == 0  # type: ignore[arg-type]
 
 
-async def test_a_run_dropped_by_the_worker_is_answered_not_held_and_replayed_whole() -> None:
+async def test_a_run_sdk_core_releases_is_answered_not_held_and_replayed_whole() -> None:
     ran.clear()
     worker = _worker(1)
     first = FakeEngine(steps, worker=worker, run_id="run-1", workflow_id="wf-1")
     second = FakeEngine(steps, worker=worker, run_id="run-2", workflow_id="wf-2")
 
     await first.activate()
-    # Holding a second run drops the first: the worker holds one.
-    await second.activate()
+    # sdk-core gives the first run's place to the second.
+    await second.activate(release_runs=["run-1"])
     first.complete_task("live-step_1", 0)
     replayed = await first.activate()
 
@@ -83,6 +83,37 @@ async def test_a_run_dropped_by_the_worker_is_answered_not_held_and_replayed_who
     assert replayed.steps == [("ScheduleTask", "live-step_2")]
     assert ran == ["start", "start", "start"]
     assert first.drift == []
+
+
+async def test_the_worker_drops_no_run_on_its_own() -> None:
+    ran.clear()
+    worker = _worker(1)
+    first = FakeEngine(steps, worker=worker, run_id="run-1", workflow_id="wf-1")
+    second = FakeEngine(steps, worker=worker, run_id="run-2", workflow_id="wf-2")
+
+    await first.activate()
+    # Told to hold both, the worker holds both: sdk-core decides which runs
+    # are held, so a cap below the active runs does not trade them away.
+    await second.activate()
+    first.complete_task("live-step_1", 0)
+    second.complete_task("live-step_1", 0)
+    await first.activate()
+    await second.activate()
+
+    assert first.continued == [False, True]
+    assert second.continued == [False, True]
+    assert ran == ["start", "start"]
+
+
+async def test_a_run_sdk_core_does_not_hold_runs_whole_each_time() -> None:
+    ran.clear()
+    engine = FakeEngine(steps, live_runs=4)
+    activation = engine.activation()
+    activation["hold"] = False
+    answer = await engine.worker.run_activation(message(activation))
+
+    assert answer.WhichOneof("outcome") == "commands"
+    assert len(engine.worker._live_runs) == 0  # type: ignore[arg-type]
 
 
 async def test_a_full_activation_drops_what_is_held_of_the_run() -> None:

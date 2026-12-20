@@ -252,9 +252,12 @@ class FakeEngine:
             },
             "resolutions": resolutions,
             "queries": [],
+            # sdk-core tells a worker with live runs to hold each run while it
+            # has a place for it, as it does here.
+            "hold": self.worker._live_runs is not None,
         }
 
-    async def activate(self) -> Activation:
+    async def activate(self, *, release_runs: list[str] | None = None) -> Activation:
         """Run one activation and apply what it issued.
 
         The worker's answer is turned back into the engine's commands by the
@@ -263,7 +266,10 @@ class FakeEngine:
         recorded that the code did not reach, while it issues new work or
         ends the workflow.
         """
-        answer = await self._answer(self.activation())
+        full = self.activation()
+        # The runs sdk-core gave up the places of, to hold this one.
+        full["release_runs"] = release_runs or []
+        answer = await self._answer(full)
         result = self._with_core(answer.SerializeToString())
         self._check_left_behind(result)
         activation = Activation(result=result, commands=list(result["commands"]))

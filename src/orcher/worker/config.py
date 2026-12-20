@@ -87,9 +87,12 @@ class WorkerConfig:
             between activations (default: 0, none). A run it keeps moves on
             from where its code waited when its next outcome comes, rather than
             running again from the start, so an activation costs the same
-            however long the run's history. A run not kept (a new worker, one
-            the worker dropped as the least recently activated) runs from the
-            start as before. from_env reads it from {prefix}MAX_LIVE_RUNS.
+            however long the run's history. sdk-core decides which runs are
+            kept: with more runs active than this, the ones it keeps stay
+            kept while they are active, and a kept run gives its place to
+            another only once idle for a minute. A run not kept (a new worker,
+            one that gave up its place) runs from the start as before.
+            from_env reads it from {prefix}MAX_LIVE_RUNS.
         shutdown_grace_time_ms: How long a stopping worker gives the work it is
             running to finish, in milliseconds (default: 30000). Workflow
             activations still unfinished after it are handed back to the
