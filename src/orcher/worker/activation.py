@@ -177,6 +177,8 @@ def load_activation(activation: kernel.RunActivation, namespace: str) -> LoadedA
     # What places a `patched` call: the markers the history holds and every
     # step it records, sent whole on every activation.
     ctx._set_history_marks(list(activation.recorded_patches), list(activation.recorded_steps))
+    # A release check's: the code replays its history and runs nothing more.
+    ctx._verify = activation.mode == kernel.ACTIVATION_MODE_VERIFY
 
     read = _read_resolutions(ctx, resolutions)
     if read.cancel_order is not None:

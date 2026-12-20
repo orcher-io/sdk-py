@@ -27,6 +27,11 @@ class FailureCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     FAILURE_CODE_PAYLOAD_TOO_LARGE: _ClassVar[FailureCode]
     FAILURE_CODE_INVALID_COMMAND: _ClassVar[FailureCode]
 
+class ActivationMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = []
+    ACTIVATION_MODE_NORMAL: _ClassVar[ActivationMode]
+    ACTIVATION_MODE_VERIFY: _ClassVar[ActivationMode]
+
 class End(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
     END_UNSPECIFIED: _ClassVar[End]
@@ -63,6 +68,8 @@ FAILURE_CODE_TERMINATED: FailureCode
 FAILURE_CODE_NON_DETERMINISM: FailureCode
 FAILURE_CODE_PAYLOAD_TOO_LARGE: FailureCode
 FAILURE_CODE_INVALID_COMMAND: FailureCode
+ACTIVATION_MODE_NORMAL: ActivationMode
+ACTIVATION_MODE_VERIFY: ActivationMode
 END_UNSPECIFIED: End
 END_COMPLETED: End
 END_FAILED: End
@@ -98,14 +105,16 @@ class WorkerHello(_message.Message):
     def __init__(self, protocol_versions: _Optional[_Iterable[int]] = ..., sdk_name: _Optional[str] = ..., sdk_version: _Optional[str] = ..., language: _Optional[str] = ..., legacy_step_ids: _Optional[_Union[StepIdScheme, str]] = ..., capabilities: _Optional[_Union[Capabilities, _Mapping]] = ..., supported_step_ids: _Optional[_Iterable[_Union[StepIdScheme, str]]] = ...) -> None: ...
 
 class Capabilities(_message.Message):
-    __slots__ = ["binary_payloads", "reports_pressure", "max_live_runs"]
+    __slots__ = ["binary_payloads", "reports_pressure", "max_live_runs", "verify_activations"]
     BINARY_PAYLOADS_FIELD_NUMBER: _ClassVar[int]
     REPORTS_PRESSURE_FIELD_NUMBER: _ClassVar[int]
     MAX_LIVE_RUNS_FIELD_NUMBER: _ClassVar[int]
+    VERIFY_ACTIVATIONS_FIELD_NUMBER: _ClassVar[int]
     binary_payloads: bool
     reports_pressure: bool
     max_live_runs: int
-    def __init__(self, binary_payloads: bool = ..., reports_pressure: bool = ..., max_live_runs: _Optional[int] = ...) -> None: ...
+    verify_activations: bool
+    def __init__(self, binary_payloads: bool = ..., reports_pressure: bool = ..., max_live_runs: _Optional[int] = ..., verify_activations: bool = ...) -> None: ...
 
 class HelloAccepted(_message.Message):
     __slots__ = ["protocol_version", "granted"]
@@ -173,7 +182,7 @@ class RetryPolicy(_message.Message):
     def __init__(self, first_delay: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., delay_multiplier: _Optional[float] = ..., max_delay: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., max_attempts: _Optional[int] = ..., never_retry_types: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class RunActivation(_message.Message):
-    __slots__ = ["activation_id", "run", "resolutions", "queries", "recorded_patches", "recorded_steps", "continues", "resumes_after"]
+    __slots__ = ["activation_id", "run", "resolutions", "queries", "recorded_patches", "recorded_steps", "continues", "resumes_after", "mode"]
     ACTIVATION_ID_FIELD_NUMBER: _ClassVar[int]
     RUN_FIELD_NUMBER: _ClassVar[int]
     RESOLUTIONS_FIELD_NUMBER: _ClassVar[int]
@@ -182,6 +191,7 @@ class RunActivation(_message.Message):
     RECORDED_STEPS_FIELD_NUMBER: _ClassVar[int]
     CONTINUES_FIELD_NUMBER: _ClassVar[int]
     RESUMES_AFTER_FIELD_NUMBER: _ClassVar[int]
+    MODE_FIELD_NUMBER: _ClassVar[int]
     activation_id: bytes
     run: RunRef
     resolutions: _containers.RepeatedCompositeFieldContainer[Resolution]
@@ -190,7 +200,8 @@ class RunActivation(_message.Message):
     recorded_steps: _containers.RepeatedScalarFieldContainer[str]
     continues: bool
     resumes_after: int
-    def __init__(self, activation_id: _Optional[bytes] = ..., run: _Optional[_Union[RunRef, _Mapping]] = ..., resolutions: _Optional[_Iterable[_Union[Resolution, _Mapping]]] = ..., queries: _Optional[_Iterable[_Union[QueryAsked, _Mapping]]] = ..., recorded_patches: _Optional[_Iterable[str]] = ..., recorded_steps: _Optional[_Iterable[str]] = ..., continues: bool = ..., resumes_after: _Optional[int] = ...) -> None: ...
+    mode: ActivationMode
+    def __init__(self, activation_id: _Optional[bytes] = ..., run: _Optional[_Union[RunRef, _Mapping]] = ..., resolutions: _Optional[_Iterable[_Union[Resolution, _Mapping]]] = ..., queries: _Optional[_Iterable[_Union[QueryAsked, _Mapping]]] = ..., recorded_patches: _Optional[_Iterable[str]] = ..., recorded_steps: _Optional[_Iterable[str]] = ..., continues: bool = ..., resumes_after: _Optional[int] = ..., mode: _Optional[_Union[ActivationMode, str]] = ...) -> None: ...
 
 class Resolution(_message.Message):
     __slots__ = ["step_id", "at", "replaying", "sequence", "started", "step", "child", "timer", "event", "update", "cancel", "child_started"]
