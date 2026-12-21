@@ -14,8 +14,20 @@ from typing import Any
 
 from orcher.task.cancellation import CancellationToken
 from orcher.task.info import TaskInfo
+from orcher.task.rate_limit import RateLimit
 
 __all__ = ["TaskContext"]
+
+
+
+class RateLimitUse:
+    """What a task recorded against its rate limit: the worker reads it once
+    the task ends. 0 when the task recorded nothing."""
+
+    __slots__ = ("used",)
+
+    def __init__(self) -> None:
+        self.used = 0
 
 
 class TaskContext:
@@ -62,6 +74,8 @@ class TaskContext:
         *,
         heartbeat_enabled: bool = True,
         heartbeat_sender: Callable[[bytes | None], bool] | None = None,
+        rate_limit: RateLimit | None = None,
+        rate_limit_use: RateLimitUse | None = None,
     ) -> None:
         """Initialize the task context.
 
@@ -72,12 +86,18 @@ class TaskContext:
                 ``None``) to the worker, which sends them with the next
                 heartbeat due; returns whether the task has been asked to stop.
                 Absent, ``heartbeat`` sends nothing.
+            rate_limit: The provider rate limit the task runs under, as its
+                workflow asked.
+            rate_limit_use: Where the task records what it used against its
+                rate limit, for the worker to read once the task ends.
         """
         self._info = info
         self._heartbeat_enabled = heartbeat_enabled
         self._heartbeat_sender = heartbeat_sender
         self._cancellation_token = CancellationToken()
         self._logger: logging.LoggerAdapter[logging.Logger] | None = None
+        self._rate_limit = rate_limit
+        self._rate_limit_use = rate_limit_use
 
     @property
     def info(self) -> TaskInfo:
@@ -109,6 +129,33 @@ class TaskContext:
         healthy.
         """
         return self._info.heartbeat_timeout
+
+    @property
+    def rate_limit(self) -> RateLimit | None:
+        """The provider rate limit this task runs under, as its workflow asked
+        with ``ctx.execute_task(...).rate_limit(key, cost)``; ``None``
+        without one."""
+        return self._rate_limit
+
+    def record_rate_limit_use(self, used: int) -> None:
+        """Record what this attempt actually used against its rate limit, such
+        as the tokens a model call reported, whatever its result.
+
+        The engine charged the limit's key the cost the workflow expected when
+        the task started, and corrects it to this once the task ends. The last
+        call wins; without one the expected cost stands. Does nothing for a
+        task with no rate limit.
+
+        Example:
+            >>> reply = await client.chat.completions.create(**request)
+            >>> ctx.record_rate_limit_use(reply.usage.total_tokens)
+        """
+        if isinstance(used, bool) or not isinstance(used, int) or used < 0:
+            raise ValueError(
+                f"The rate limit use must be a whole number of 0 or more, got {used!r}"
+            )
+        if self._rate_limit_use is not None:
+            self._rate_limit_use.used = used
 
     @property
     def start_to_close_timeout(self) -> timedelta | None:

@@ -1,6 +1,6 @@
 """A task's dispatch priority reaches the kernel.
 
-``ctx.execute_task(..., priority=N)`` sets it for one call, ``@task(priority=N)``
+``ctx.execute_task(...).priority(N)`` sets it for one call, ``@task(priority=N)``
 declares it for every call of the task, and a task with neither goes out at 0.
 Higher starts first among a queue's waiting tasks.
 """
@@ -86,7 +86,7 @@ async def test_core_sends_the_engine_the_priority() -> None:
     name = f"task-priority-{next(_names)}"
 
     async def flow(ctx: WorkflowContext) -> None:
-        await ctx.execute_task(urgent_refund, amount=1, priority=5)
+        await ctx.execute_task(urgent_refund, amount=1).priority(5)
 
     registry = GlobalRegistry.get_instance()
     if registry.get_task(urgent_refund.__orcher_task__.name) is None:
@@ -101,7 +101,7 @@ async def test_core_sends_the_engine_the_priority() -> None:
 
 async def test_a_call_sets_its_own_priority_over_the_declared_one() -> None:
     async def flow(ctx: WorkflowContext) -> None:
-        await ctx.execute_task(urgent_refund, amount=1, priority=9)
+        await ctx.execute_task(urgent_refund, amount=1).priority(9)
 
     assert await _priorities(flow) == [9]
 

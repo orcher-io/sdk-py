@@ -12,6 +12,7 @@ import hashlib
 import inspect
 import json
 import math
+import warnings
 from collections.abc import Awaitable, Callable, Coroutine
 from datetime import timedelta
 from typing import (
@@ -29,6 +30,7 @@ from orcher.workflow.child import ChildWorkflowHandle
 from orcher.workflow.info import WorkflowInfo
 from orcher.workflow.random import WorkflowRandom
 from orcher.workflow.sentinels import CHILD_FAILED_SENTINEL, TASK_FAILED_SENTINEL
+from orcher.workflow.task_call import TaskCall, TaskCallOptions
 from orcher.workflow.time import WorkflowTime
 
 if TYPE_CHECKING:
@@ -624,57 +626,65 @@ class WorkflowContext:
         if at_ms is not None:
             self._time._advance_to_ms(at_ms)
 
-    async def execute_task(
-        self,
-        task_fn: Callable[..., Any],
-        *,
-        retry_policy: RetryPolicy | None = None,
-        timeout: timedelta | None = None,
-        heartbeat_timeout: timedelta | None = None,
-        queue_timeout: timedelta | None = None,
-        priority: int | None = None,
-        **kwargs: Any,
-    ) -> Any:
-        """Execute a registered task and return its result.
+    def execute_task(self, task_fn: Callable[..., Any], /, **kwargs: Any) -> TaskCall[Any]:
+        """Execute a registered task; await the call for its result.
 
         Schedules the task for execution by a task worker. The task must be
         registered with ``@task`` (or be a method of a ``@tasks`` class). Its
         result is recorded in the execution journal, so on replay the recorded
         result is returned without running the task again.
 
-        The retry policy, timeout and heartbeat timeout are each resolved in
-        the same order: the argument passed here, then the value declared on
-        ``@task``, then the default.
+        Every keyword is the task's input. The call's own options are set by
+        chaining methods on it before it is awaited; see ``TaskCall``. Each
+        overrides what ``@task`` declared, which overrides the default.
 
         Args:
             task_fn: The task function (decorated with @task).
-            retry_policy: Optional override for the task's retry policy.
-            timeout: Optional override for the task's timeout.
-            heartbeat_timeout: Optional override for heartbeat timeout.
-            queue_timeout: How long the task may wait in its queue before a
-                worker starts it. None means it waits as long as it needs to;
-                ``timeout`` covers only the run itself.
-            priority: Dispatch priority among the queue's waiting tasks;
-                higher starts first. Resolved like the timeouts: this
-                argument, then ``@task(priority=...)``, then 0.
             **kwargs: Input arguments to pass to the task.
 
         Returns:
-            The task result.
+            A ``TaskCall``; awaited, the task result.
 
         Raises:
             TaskError: If the task fails after all retries.
             ValueError: If the function is not a registered task.
 
         Example:
-            >>> # Execute a registered task
-            >>> charge = await ctx.execute_task(
-            ...     charge_card,
-            ...     amount=100,
-            ...     token="tok_xxx",
-            ...     order_id="order_123"
-            ... )
+            >>> charge = await ctx.execute_task(charge_card, amount=100, order_id="order_123")
+            >>> answer = await ctx.execute_task(ask_model, prompt=q).rate_limit("openai", 1200)
         """
+        options: dict[str, Any] = {}
+        legacy = [name for name in _LEGACY_TASK_OPTIONS if name in kwargs]
+        if legacy:
+            # Before options were chained, these keywords were options, not
+            # input. They still are, for a task with no parameter of that name.
+            parameters = _task_parameters(task_fn)
+            for name in legacy:
+                if parameters is None or name not in parameters:
+                    options[name] = kwargs.pop(name)
+            if options:
+                warnings.warn(
+                    f"Passing {', '.join(sorted(options))} to execute_task as keywords is "
+                    "deprecated: set them on the call instead, e.g. "
+                    "ctx.execute_task(task, ...).timeout(timedelta(seconds=30))",
+                    DeprecationWarning,
+                    stacklevel=2,
+                )
+        call: TaskCall[Any] = TaskCall(
+            lambda chained: self._run_task(task_fn, chained, kwargs)
+        )
+        return call._with(**options) if options else call
+
+    async def _run_task(
+        self, task_fn: Callable[..., Any], options: TaskCallOptions, kwargs: dict[str, Any]
+    ) -> Any:
+        """Schedule a task call, or return its journaled result."""
+        retry_policy = options.retry_policy
+        timeout = options.timeout
+        heartbeat_timeout = options.heartbeat_timeout
+        queue_timeout = options.queue_timeout
+        priority = options.priority
+        rate_limit = options.rate_limit
         # Resolve the task, however it was defined.
         #
         # A function decorated with @task carries its metadata directly. A
@@ -791,6 +801,9 @@ class WorkflowContext:
             "retry_policy": _normalize_retry_policy(effective_retry_policy),
             "headers": [],
             "priority": effective_priority,
+            "rate_limit": (
+                {"key": rate_limit.key, "cost": rate_limit.cost} if rate_limit is not None else None
+            ),
         }
 
         self._commands.append({"ScheduleTask": schedule_cmd})
@@ -2024,3 +2037,25 @@ def _raise_if_task_failed(cached: Any, task_id: str, task_type: str, fallback: s
             error_type=cached.get("error_type") or "",
             failure_code=cached.get("code") or FailureCode.UNSPECIFIED,
         )
+
+
+#: Keywords ``execute_task`` read as options before options were chained.
+_LEGACY_TASK_OPTIONS = ("retry_policy", "timeout", "heartbeat_timeout", "queue_timeout", "priority")
+
+
+def _task_parameters(task_fn: Any) -> set[str] | None:
+    """The names a task takes as input; None when they cannot be read."""
+    metadata = getattr(task_fn, "__orcher_task__", None)
+    if metadata is None:
+        name = getattr(task_fn, "task_name", None) or getattr(task_fn, "__orcher_task_name__", None)
+        if name is not None:
+            from orcher.decorators.registry import GlobalRegistry
+
+            metadata = GlobalRegistry.get_instance().get_task(name)
+    handler = getattr(metadata, "handler", None) if metadata is not None else None
+    if handler is None:
+        return None
+    try:
+        return set(inspect.signature(handler).parameters)
+    except (TypeError, ValueError):
+        return None

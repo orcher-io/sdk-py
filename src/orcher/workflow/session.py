@@ -30,6 +30,8 @@ from datetime import timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
+from orcher.workflow.task_call import TaskCall, TaskCallOptions
+
 if TYPE_CHECKING:
     from orcher.workflow.context import WorkflowContext
 
@@ -123,29 +125,34 @@ class SessionContext:
         self._ctx = ctx
         self._info = info
 
-    async def execute_task(
-        self,
-        task_fn: Callable[..., Any],
-        **kwargs: Any,
-    ) -> Any:
+    def execute_task(self, task_fn: Callable[..., Any], /, **kwargs: Any) -> TaskCall[Any]:
         """Execute a registered task on the session's pinned worker.
 
-        Behaves identically to :meth:`WorkflowContext.execute_task` except the
-        task is routed to the session's worker-specific queue.
+        Behaves identically to :meth:`WorkflowContext.execute_task`, chained
+        options included, except the task is routed to the session's
+        worker-specific queue.
         """
         if self._info.state != SessionState.OPEN:
             raise RuntimeError(
                 f"Cannot execute task on session '{self._info.session_id}': "
                 f"state is {self._info.state.value}"
             )
+        call = self._ctx.execute_task(task_fn, **kwargs)
+        start = call._start
 
-        # A one-shot override: execute_task routes this task to the session queue.
-        self._ctx._task_queue_override = self._info.session_queue
-        try:
-            return await self._ctx.execute_task(task_fn, **kwargs)
-        finally:
-            # Cleared even when execute_task suspends, so no later task inherits it.
-            self._ctx._task_queue_override = None
+        async def on_session_queue(options: TaskCallOptions) -> Any:
+            # A one-shot override: the task call routes this task to the
+            # session queue.
+            self._ctx._task_queue_override = self._info.session_queue
+            try:
+                return await start(options)
+            finally:
+                # Cleared even when the call suspends, so no later task
+                # inherits it.
+                self._ctx._task_queue_override = None
+
+        call._start = on_session_queue
+        return call
 
     def complete(self) -> None:
         """Mark the session as completed and release the worker's session slot."""

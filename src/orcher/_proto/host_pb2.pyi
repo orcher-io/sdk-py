@@ -18,7 +18,7 @@ ACTOR_MODE_EXCLUSIVE: ActorMode
 ACTOR_MODE_SHARED: ActorMode
 
 class TaskAssignment(_message.Message):
-    __slots__ = ["token", "task_id", "task_type", "run", "input", "attempt", "attempt_timeout", "heartbeat_timeout", "headers"]
+    __slots__ = ["token", "task_id", "task_type", "run", "input", "attempt", "attempt_timeout", "heartbeat_timeout", "headers", "rate_limit"]
     class HeadersEntry(_message.Message):
         __slots__ = ["key", "value"]
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -35,6 +35,7 @@ class TaskAssignment(_message.Message):
     ATTEMPT_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     HEARTBEAT_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     HEADERS_FIELD_NUMBER: _ClassVar[int]
+    RATE_LIMIT_FIELD_NUMBER: _ClassVar[int]
     token: bytes
     task_id: str
     task_type: str
@@ -44,7 +45,8 @@ class TaskAssignment(_message.Message):
     attempt_timeout: _duration_pb2.Duration
     heartbeat_timeout: _duration_pb2.Duration
     headers: _containers.MessageMap[str, _kernel_pb2.Payload]
-    def __init__(self, token: _Optional[bytes] = ..., task_id: _Optional[str] = ..., task_type: _Optional[str] = ..., run: _Optional[_Union[_kernel_pb2.RunRef, _Mapping]] = ..., input: _Optional[_Iterable[_Union[_kernel_pb2.Payload, _Mapping]]] = ..., attempt: _Optional[int] = ..., attempt_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., heartbeat_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., headers: _Optional[_Mapping[str, _kernel_pb2.Payload]] = ...) -> None: ...
+    rate_limit: _kernel_pb2.RateLimit
+    def __init__(self, token: _Optional[bytes] = ..., task_id: _Optional[str] = ..., task_type: _Optional[str] = ..., run: _Optional[_Union[_kernel_pb2.RunRef, _Mapping]] = ..., input: _Optional[_Iterable[_Union[_kernel_pb2.Payload, _Mapping]]] = ..., attempt: _Optional[int] = ..., attempt_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., heartbeat_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., headers: _Optional[_Mapping[str, _kernel_pb2.Payload]] = ..., rate_limit: _Optional[_Union[_kernel_pb2.RateLimit, _Mapping]] = ...) -> None: ...
 
 class TaskHeartbeat(_message.Message):
     __slots__ = ["token", "details"]
@@ -61,14 +63,18 @@ class HeartbeatAnswer(_message.Message):
     def __init__(self, cancel_requested: bool = ...) -> None: ...
 
 class TaskOutcome(_message.Message):
-    __slots__ = ["token", "value", "failure"]
+    __slots__ = ["token", "value", "failure", "rate_limit_used_cost", "rate_limited_for"]
     TOKEN_FIELD_NUMBER: _ClassVar[int]
     VALUE_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
+    RATE_LIMIT_USED_COST_FIELD_NUMBER: _ClassVar[int]
+    RATE_LIMITED_FOR_FIELD_NUMBER: _ClassVar[int]
     token: bytes
     value: _kernel_pb2.Payload
     failure: _kernel_pb2.Failure
-    def __init__(self, token: _Optional[bytes] = ..., value: _Optional[_Union[_kernel_pb2.Payload, _Mapping]] = ..., failure: _Optional[_Union[_kernel_pb2.Failure, _Mapping]] = ...) -> None: ...
+    rate_limit_used_cost: int
+    rate_limited_for: _duration_pb2.Duration
+    def __init__(self, token: _Optional[bytes] = ..., value: _Optional[_Union[_kernel_pb2.Payload, _Mapping]] = ..., failure: _Optional[_Union[_kernel_pb2.Failure, _Mapping]] = ..., rate_limit_used_cost: _Optional[int] = ..., rate_limited_for: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ...) -> None: ...
 
 class ActorOperation(_message.Message):
     __slots__ = ["operation_id", "execution_id", "actor_name", "key", "operation", "payload", "mode", "metadata"]

@@ -1,11 +1,13 @@
 """Task-related error types."""
 
+from datetime import timedelta
 from typing import Any
 
 from orcher.errors.base import OrcherError
 from orcher.errors.codes import ErrorCode, FailureCode
 
 __all__ = [
+    "RateLimitedError",
     "TaskError",
 ]
 
@@ -109,3 +111,33 @@ class TaskError(OrcherError):
             task_id=task_id,
             failure_code=FailureCode.CANCELLED,
         )
+
+
+class RateLimitedError(Exception):
+    """The provider refused a task's call over its rate limit and asked for a
+    wait, as its ``Retry-After`` header says.
+
+    A task running under a rate limit (``.rate_limit(key, cost)`` on its
+    ``execute_task`` call) that raises it has its limit's key paused for that
+    long, for every task sharing the key, and runs again after the wait. That
+    attempt does not count against its retry policy. A task with no rate limit
+    is retried as its policy says, like any other failure. The engine records
+    the failure's type as ``RateLimited``.
+
+    Example:
+        >>> if response.status_code == 429:
+        ...     seconds = float(response.headers.get("retry-after", "1"))
+        ...     raise RateLimitedError(timedelta(seconds=seconds), response.text)
+
+    Attributes:
+        retry_after: How long the provider asked to wait.
+    """
+
+    #: Retried, after the provider's wait.
+    non_retryable = False
+
+    def __init__(
+        self, retry_after: timedelta, message: str = "Rate limited by the provider"
+    ) -> None:
+        self.retry_after = max(retry_after, timedelta(0))
+        super().__init__(message)

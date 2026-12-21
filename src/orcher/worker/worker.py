@@ -63,7 +63,7 @@ from orcher.encryption import native_payload_seal
 
 if TYPE_CHECKING:
     from orcher.worker.builder import WorkerBuilder
-from orcher.errors import ErrorCode, OrcherError, WorkflowSuspendedError
+from orcher.errors import ErrorCode, OrcherError, RateLimitedError, WorkflowSuspendedError
 from orcher.interceptors.base import (
     ExecutionInfo,
     InterceptorContext,
@@ -71,6 +71,8 @@ from orcher.interceptors.base import (
     WorkflowInterceptor,
 )
 from orcher.interceptors.chain import TaskInterceptorChain, WorkflowInterceptorChain
+from orcher.task.context import RateLimitUse
+from orcher.task.rate_limit import RateLimit
 from orcher.worker.activation import (
     AskedQuery,
     AskedUpdate,
@@ -199,6 +201,12 @@ def _task_request(assignment: host_pb2.TaskAssignment) -> dict[str, Any]:
         # None when the engine set no limit.
         "heartbeat_timeout_ms": _duration_ms(assignment, "heartbeat_timeout"),
         "start_to_close_timeout_ms": _duration_ms(assignment, "attempt_timeout"),
+        # The provider rate limit the task runs under; None for none.
+        "rate_limit": (
+            RateLimit(assignment.rate_limit.key, int(assignment.rate_limit.cost))
+            if assignment.HasField("rate_limit") and assignment.rate_limit.key.strip()
+            else None
+        ),
     }
 
 
@@ -242,17 +250,32 @@ def _send_heartbeat(host: Any, token: bytes, details: bytes | None) -> bool:
     return bool(answer.cancel_requested)
 
 
-def _task_result(token: bytes, result: bytes) -> bytes:
-    """An encoded ``TaskOutcome`` carrying a task's result, its JSON encoding."""
-    return host_pb2.TaskOutcome(token=token, value=_json_payload(result)).SerializeToString()
+def _task_result(token: bytes, result: bytes, used_cost: int = 0) -> bytes:
+    """An encoded ``TaskOutcome`` carrying a task's result, its JSON encoding,
+    and what it used against its rate limit (0: not recorded)."""
+    return host_pb2.TaskOutcome(
+        token=token, value=_json_payload(result), rate_limit_used_cost=used_cost
+    ).SerializeToString()
 
 
-def _task_failure(token: bytes, message: str, error_type: str, non_retryable: bool) -> bytes:
-    """An encoded ``TaskOutcome`` carrying a task's failure."""
+def _task_failure(
+    token: bytes,
+    message: str,
+    error_type: str,
+    non_retryable: bool,
+    used_cost: int = 0,
+    rate_limited_for: timedelta | None = None,
+) -> bytes:
+    """An encoded ``TaskOutcome`` carrying a task's failure, what it used
+    against its rate limit, and the wait a provider asked for when it refused
+    the call over its rate limit."""
     failure = kernel_pb2.Failure(
         message=message, error_type=error_type, non_retryable=non_retryable
     )
-    return host_pb2.TaskOutcome(token=token, failure=failure).SerializeToString()
+    outcome = host_pb2.TaskOutcome(token=token, failure=failure, rate_limit_used_cost=used_cost)
+    if rate_limited_for is not None:
+        outcome.rate_limited_for.FromTimedelta(rate_limited_for)
+    return outcome.SerializeToString()
 
 
 def _actor_result(operation_id: str, execution_id: str, result: bytes) -> bytes:
@@ -998,6 +1021,8 @@ class Worker:
         request = _task_request(assignment)
         task_id = request["task_id"]
         token = request["task_token"]
+        rate_limit_use = RateLimitUse()
+        request["rate_limit_use"] = rate_limit_use
 
         try:
             self._stats.tasks_in_progress += 1
@@ -1005,7 +1030,7 @@ class Worker:
             result = await self._execute_task(request)
 
             await self._get_host().complete_task(
-                _task_result(token, json.dumps(result).encode("utf-8"))
+                _task_result(token, json.dumps(result).encode("utf-8"), rate_limit_use.used)
             )
 
             self._stats.tasks_executed += 1
@@ -1021,13 +1046,18 @@ class Worker:
             # and a retry policy lists types by class name, so the exception's
             # class name is sent. A truthy `non_retryable` attribute on the
             # exception stops retries regardless of the policy.
+            # A provider's refusal is recorded as `RateLimited`, as in the
+            # other SDKs, with the wait it asked for.
+            refused = e if isinstance(e, RateLimitedError) else None
             try:
                 await self._get_host().complete_task(
                     _task_failure(
                         token,
                         str(e),
-                        type(e).__name__,
+                        "RateLimited" if refused is not None else type(e).__name__,
                         bool(getattr(e, "non_retryable", False)),
+                        rate_limit_use.used,
+                        refused.retry_after if refused is not None else None,
                     )
                 )
             except Exception as fail_error:
@@ -1600,6 +1630,8 @@ class Worker:
         ctx = TaskContext(
             info=task_info,
             heartbeat_sender=lambda details: _send_heartbeat(host, task_token, details),
+            rate_limit=request.get("rate_limit"),
+            rate_limit_use=request.get("rate_limit_use"),
         )
         cancellation_watch = asyncio.ensure_future(
             _watch_task_cancellation(host, task_token, ctx.cancellation_token)
