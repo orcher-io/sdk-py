@@ -19,12 +19,14 @@ from orcher.task.execution import (
     TaskExecutionStatus,
 )
 from orcher.task.info import TaskInfo
+from orcher.task.rate_limit import RateLimit
 from orcher.task.reference import TaskReference
 
 __all__ = [
     # Context
     "TaskContext",
     "TaskInfo",
+    "RateLimit",
     # Cancellation
     "CancellationToken",
     # Execution types

@@ -24,6 +24,7 @@ from typing import (
 
 from orcher._internal.arguments import pack_arguments
 from orcher._internal.priority import check_priority
+from orcher.task.rate_limit import RateLimit
 from orcher.types import DEFAULT_MAX_ATTEMPTS, RetryPolicy, WorkflowExecution
 from orcher.workflow.child import ChildWorkflowHandle
 from orcher.workflow.info import WorkflowInfo
@@ -633,6 +634,7 @@ class WorkflowContext:
         heartbeat_timeout: timedelta | None = None,
         queue_timeout: timedelta | None = None,
         priority: int | None = None,
+        rate_limit: RateLimit | None = None,
         **kwargs: Any,
     ) -> Any:
         """Execute a registered task and return its result.
@@ -657,6 +659,9 @@ class WorkflowContext:
             priority: Dispatch priority among the queue's waiting tasks;
                 higher starts first. Resolved like the timeouts: this
                 argument, then ``@task(priority=...)``, then 0.
+            rate_limit: The provider rate limit the task runs under, with the
+                cost it is expected to use; see ``RateLimit``. None, the
+                default, is no limit.
             **kwargs: Input arguments to pass to the task.
 
         Returns:
@@ -791,6 +796,9 @@ class WorkflowContext:
             "retry_policy": _normalize_retry_policy(effective_retry_policy),
             "headers": [],
             "priority": effective_priority,
+            "rate_limit": (
+                {"key": rate_limit.key, "cost": rate_limit.cost} if rate_limit is not None else None
+            ),
         }
 
         self._commands.append({"ScheduleTask": schedule_cmd})

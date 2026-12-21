@@ -31,7 +31,7 @@ from orcher.errors.failure import (
     failure_from_exception,
 )
 from orcher.errors.service import WorkerError
-from orcher.errors.task import TaskError
+from orcher.errors.task import RateLimitedError, TaskError
 from orcher.errors.workflow import SagaCompensationError, WorkflowError, WorkflowSuspendedError
 
 __all__ = [
@@ -44,6 +44,7 @@ __all__ = [
     "WorkflowError",
     "SagaCompensationError",
     "TaskError",
+    "RateLimitedError",
     "ClientError",
     "WorkerError",
     "ConfigurationError",

@@ -215,7 +215,7 @@ class RetryPolicy(_message.Message):
     def __init__(self, max_attempts: _Optional[int] = ..., initial_interval: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., max_interval: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., backoff_coefficient: _Optional[float] = ..., non_retryable_errors: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class StartWorkflow(_message.Message):
-    __slots__ = ["workflow_id", "workflow_type", "task_queue", "input", "execution_timeout", "run_timeout", "task_timeout", "cron_schedule", "retry_policy", "id_reuse_policy"]
+    __slots__ = ["workflow_id", "workflow_type", "task_queue", "input", "execution_timeout", "run_timeout", "task_timeout", "cron_schedule", "retry_policy", "id_reuse_policy", "priority", "fairness_key", "fairness_weight"]
     WORKFLOW_ID_FIELD_NUMBER: _ClassVar[int]
     WORKFLOW_TYPE_FIELD_NUMBER: _ClassVar[int]
     TASK_QUEUE_FIELD_NUMBER: _ClassVar[int]
@@ -226,6 +226,9 @@ class StartWorkflow(_message.Message):
     CRON_SCHEDULE_FIELD_NUMBER: _ClassVar[int]
     RETRY_POLICY_FIELD_NUMBER: _ClassVar[int]
     ID_REUSE_POLICY_FIELD_NUMBER: _ClassVar[int]
+    PRIORITY_FIELD_NUMBER: _ClassVar[int]
+    FAIRNESS_KEY_FIELD_NUMBER: _ClassVar[int]
+    FAIRNESS_WEIGHT_FIELD_NUMBER: _ClassVar[int]
     workflow_id: str
     workflow_type: str
     task_queue: str
@@ -236,7 +239,10 @@ class StartWorkflow(_message.Message):
     cron_schedule: str
     retry_policy: RetryPolicy
     id_reuse_policy: IdReusePolicy
-    def __init__(self, workflow_id: _Optional[str] = ..., workflow_type: _Optional[str] = ..., task_queue: _Optional[str] = ..., input: _Optional[bytes] = ..., execution_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., run_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., task_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., cron_schedule: _Optional[str] = ..., retry_policy: _Optional[_Union[RetryPolicy, _Mapping]] = ..., id_reuse_policy: _Optional[_Union[IdReusePolicy, str]] = ...) -> None: ...
+    priority: int
+    fairness_key: str
+    fairness_weight: float
+    def __init__(self, workflow_id: _Optional[str] = ..., workflow_type: _Optional[str] = ..., task_queue: _Optional[str] = ..., input: _Optional[bytes] = ..., execution_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., run_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., task_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., cron_schedule: _Optional[str] = ..., retry_policy: _Optional[_Union[RetryPolicy, _Mapping]] = ..., id_reuse_policy: _Optional[_Union[IdReusePolicy, str]] = ..., priority: _Optional[int] = ..., fairness_key: _Optional[str] = ..., fairness_weight: _Optional[float] = ...) -> None: ...
 
 class Started(_message.Message):
     __slots__ = ["workflow"]
@@ -451,20 +457,22 @@ class Reset(_message.Message):
     def __init__(self, workflow: _Optional[_Union[WorkflowRef, _Mapping]] = ..., event_id: _Optional[int] = ..., reason: _Optional[str] = ...) -> None: ...
 
 class InvokeActor(_message.Message):
-    __slots__ = ["actor_name", "key", "operation", "payload", "operation_timeout", "idempotency_key"]
+    __slots__ = ["actor_name", "key", "operation", "payload", "operation_timeout", "idempotency_key", "priority"]
     ACTOR_NAME_FIELD_NUMBER: _ClassVar[int]
     KEY_FIELD_NUMBER: _ClassVar[int]
     OPERATION_FIELD_NUMBER: _ClassVar[int]
     PAYLOAD_FIELD_NUMBER: _ClassVar[int]
     OPERATION_TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
+    PRIORITY_FIELD_NUMBER: _ClassVar[int]
     actor_name: str
     key: str
     operation: str
     payload: bytes
     operation_timeout: _duration_pb2.Duration
     idempotency_key: str
-    def __init__(self, actor_name: _Optional[str] = ..., key: _Optional[str] = ..., operation: _Optional[str] = ..., payload: _Optional[bytes] = ..., operation_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., idempotency_key: _Optional[str] = ...) -> None: ...
+    priority: int
+    def __init__(self, actor_name: _Optional[str] = ..., key: _Optional[str] = ..., operation: _Optional[str] = ..., payload: _Optional[bytes] = ..., operation_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., idempotency_key: _Optional[str] = ..., priority: _Optional[int] = ...) -> None: ...
 
 class Namespace(_message.Message):
     __slots__ = ["name", "status", "description", "owner_email", "retention_period_days", "data", "created_at", "updated_at"]

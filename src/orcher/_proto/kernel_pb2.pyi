@@ -405,7 +405,7 @@ class Command(_message.Message):
     def __init__(self, seq: _Optional[int] = ..., satisfied: bool = ..., step_id: _Optional[str] = ..., run_task: _Optional[_Union[RunTask, _Mapping]] = ..., start_timer: _Optional[_Union[StartTimer, _Mapping]] = ..., cancel_timer: _Optional[_Union[CancelTimer, _Mapping]] = ..., start_child: _Optional[_Union[StartChild, _Mapping]] = ..., cancel_child: _Optional[_Union[CancelChild, _Mapping]] = ..., send_event: _Optional[_Union[SendEvent, _Mapping]] = ..., record_value: _Optional[_Union[RecordValue, _Mapping]] = ..., await_event: _Optional[_Union[AwaitEvent, _Mapping]] = ..., complete_run: _Optional[_Union[CompleteRun, _Mapping]] = ..., fail_run: _Optional[_Union[FailRun, _Mapping]] = ..., end_cancelled: _Optional[_Union[EndCancelled, _Mapping]] = ..., restart_fresh: _Optional[_Union[RestartFresh, _Mapping]] = ..., upsert_labels: _Optional[_Union[UpsertLabels, _Mapping]] = ..., patch: _Optional[_Union[Patch, _Mapping]] = ...) -> None: ...
 
 class RunTask(_message.Message):
-    __slots__ = ["task_type", "task_queue", "input", "queue_timeout", "attempt_timeout", "heartbeat_timeout", "retry_policy", "headers", "priority", "cost"]
+    __slots__ = ["task_type", "task_queue", "input", "queue_timeout", "attempt_timeout", "heartbeat_timeout", "retry_policy", "headers", "priority", "cost", "rate_limit"]
     class HeadersEntry(_message.Message):
         __slots__ = ["key", "value"]
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -423,6 +423,7 @@ class RunTask(_message.Message):
     HEADERS_FIELD_NUMBER: _ClassVar[int]
     PRIORITY_FIELD_NUMBER: _ClassVar[int]
     COST_FIELD_NUMBER: _ClassVar[int]
+    RATE_LIMIT_FIELD_NUMBER: _ClassVar[int]
     task_type: str
     task_queue: str
     input: _containers.RepeatedCompositeFieldContainer[Payload]
@@ -433,7 +434,16 @@ class RunTask(_message.Message):
     headers: _containers.MessageMap[str, Payload]
     priority: int
     cost: int
-    def __init__(self, task_type: _Optional[str] = ..., task_queue: _Optional[str] = ..., input: _Optional[_Iterable[_Union[Payload, _Mapping]]] = ..., queue_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., attempt_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., heartbeat_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., retry_policy: _Optional[_Union[RetryPolicy, _Mapping]] = ..., headers: _Optional[_Mapping[str, Payload]] = ..., priority: _Optional[int] = ..., cost: _Optional[int] = ...) -> None: ...
+    rate_limit: RateLimit
+    def __init__(self, task_type: _Optional[str] = ..., task_queue: _Optional[str] = ..., input: _Optional[_Iterable[_Union[Payload, _Mapping]]] = ..., queue_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., attempt_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., heartbeat_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., retry_policy: _Optional[_Union[RetryPolicy, _Mapping]] = ..., headers: _Optional[_Mapping[str, Payload]] = ..., priority: _Optional[int] = ..., cost: _Optional[int] = ..., rate_limit: _Optional[_Union[RateLimit, _Mapping]] = ...) -> None: ...
+
+class RateLimit(_message.Message):
+    __slots__ = ["key", "cost"]
+    KEY_FIELD_NUMBER: _ClassVar[int]
+    COST_FIELD_NUMBER: _ClassVar[int]
+    key: str
+    cost: int
+    def __init__(self, key: _Optional[str] = ..., cost: _Optional[int] = ...) -> None: ...
 
 class StartTimer(_message.Message):
     __slots__ = ["duration"]
@@ -448,7 +458,7 @@ class CancelTimer(_message.Message):
     def __init__(self, step_id: _Optional[str] = ...) -> None: ...
 
 class StartChild(_message.Message):
-    __slots__ = ["workflow_id", "workflow_type", "task_queue", "namespace", "input", "execution_timeout", "orphan_policy", "retry_policy", "headers", "priority"]
+    __slots__ = ["workflow_id", "workflow_type", "task_queue", "namespace", "input", "execution_timeout", "orphan_policy", "retry_policy", "headers", "priority", "fairness_key", "fairness_weight"]
     class HeadersEntry(_message.Message):
         __slots__ = ["key", "value"]
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -466,6 +476,8 @@ class StartChild(_message.Message):
     RETRY_POLICY_FIELD_NUMBER: _ClassVar[int]
     HEADERS_FIELD_NUMBER: _ClassVar[int]
     PRIORITY_FIELD_NUMBER: _ClassVar[int]
+    FAIRNESS_KEY_FIELD_NUMBER: _ClassVar[int]
+    FAIRNESS_WEIGHT_FIELD_NUMBER: _ClassVar[int]
     workflow_id: str
     workflow_type: str
     task_queue: str
@@ -476,7 +488,9 @@ class StartChild(_message.Message):
     retry_policy: RetryPolicy
     headers: _containers.MessageMap[str, Payload]
     priority: int
-    def __init__(self, workflow_id: _Optional[str] = ..., workflow_type: _Optional[str] = ..., task_queue: _Optional[str] = ..., namespace: _Optional[str] = ..., input: _Optional[_Iterable[_Union[Payload, _Mapping]]] = ..., execution_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., orphan_policy: _Optional[_Union[OrphanPolicy, str]] = ..., retry_policy: _Optional[_Union[RetryPolicy, _Mapping]] = ..., headers: _Optional[_Mapping[str, Payload]] = ..., priority: _Optional[int] = ...) -> None: ...
+    fairness_key: str
+    fairness_weight: float
+    def __init__(self, workflow_id: _Optional[str] = ..., workflow_type: _Optional[str] = ..., task_queue: _Optional[str] = ..., namespace: _Optional[str] = ..., input: _Optional[_Iterable[_Union[Payload, _Mapping]]] = ..., execution_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., orphan_policy: _Optional[_Union[OrphanPolicy, str]] = ..., retry_policy: _Optional[_Union[RetryPolicy, _Mapping]] = ..., headers: _Optional[_Mapping[str, Payload]] = ..., priority: _Optional[int] = ..., fairness_key: _Optional[str] = ..., fairness_weight: _Optional[float] = ...) -> None: ...
 
 class CancelChild(_message.Message):
     __slots__ = ["step_id"]

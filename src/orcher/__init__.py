@@ -69,6 +69,7 @@ from orcher.errors import (
     Failure,
     FailureCode,
     OrcherError,
+    RateLimitedError,
     SagaCompensationError,
     TaskError,
     WorkerError,
@@ -90,6 +91,7 @@ from orcher.interceptors import (
 # Task context - import specific items from task module
 from orcher.task import (
     CancellationToken,
+    RateLimit,
     TaskContext,
     TaskInfo,
     TaskReference,
@@ -161,6 +163,7 @@ __all__ = [
     "SagaBuilder",
     # Task context
     "TaskContext",
+    "RateLimit",
     "TaskInfo",
     "TaskReference",
     "CancellationToken",
@@ -176,6 +179,7 @@ __all__ = [
     "WorkflowError",
     "SagaCompensationError",
     "TaskError",
+    "RateLimitedError",
     "ClientError",
     "WorkerError",
     "ConfigurationError",

@@ -644,6 +644,7 @@ def _kernel_command(command: dict[str, Any]) -> kernel.Command:
                 queue_timeout=_duration(fields.get("queue_timeout")),
                 retry_policy=_retry_policy(fields.get("retry_policy")),
                 priority=int(fields.get("priority") or 0),
+                rate_limit=_rate_limit(fields.get("rate_limit")),
             ),
         )
     if kind == "StartTimer":
@@ -739,6 +740,13 @@ def _payload(payload: dict[str, Any]) -> kernel.Payload:
         data=bytes(payload.get("data") or []),
         metadata={k: bytes(v) for k, v in (payload.get("metadata") or {}).items()},
     )
+
+
+def _rate_limit(rate_limit: dict[str, Any] | None) -> kernel.RateLimit | None:
+    """A task call's rate limit, as the kernel protocol carries it; None for none."""
+    if not rate_limit:
+        return None
+    return kernel.RateLimit(key=str(rate_limit["key"]), cost=int(rate_limit.get("cost") or 0))
 
 
 def _duration(duration: dict[str, Any] | None) -> duration_pb2.Duration | None:
