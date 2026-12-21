@@ -117,7 +117,7 @@ class RateLimitedError(Exception):
     """The provider refused a task's call over its rate limit and asked for a
     wait, as its ``Retry-After`` header says.
 
-    A task running under a rate limit (``rate_limit=`` on its
+    A task running under a rate limit (``.rate_limit(key, cost)`` on its
     ``execute_task`` call) that raises it has its limit's key paused for that
     long, for every task sharing the key, and runs again after the wait. That
     attempt does not count against its retry policy. A task with no rate limit

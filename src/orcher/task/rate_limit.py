@@ -20,10 +20,8 @@ class RateLimit:
     provider's own refusal by raising a ``RateLimitedError``.
 
     Example:
-        >>> answer = await ctx.execute_task(
-        ...     ask_model,
-        ...     rate_limit=RateLimit("openai", cost=1200),
-        ...     prompt=prompt,
+        >>> answer = await ctx.execute_task(ask_model, prompt=prompt).rate_limit(
+        ...     "openai", cost=1200
         ... )
 
     Attributes:

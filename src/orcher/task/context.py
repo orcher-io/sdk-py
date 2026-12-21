@@ -133,7 +133,8 @@ class TaskContext:
     @property
     def rate_limit(self) -> RateLimit | None:
         """The provider rate limit this task runs under, as its workflow asked
-        with ``rate_limit=`` on ``execute_task``; ``None`` without one."""
+        with ``ctx.execute_task(...).rate_limit(key, cost)``; ``None``
+        without one."""
         return self._rate_limit
 
     def record_rate_limit_use(self, used: int) -> None:

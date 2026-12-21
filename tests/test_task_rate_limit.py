@@ -1,6 +1,6 @@
 """A task call's provider rate limit, both ways.
 
-``ctx.execute_task(..., rate_limit=RateLimit(key, cost))`` sends the limit to
+``ctx.execute_task(...).rate_limit(key, cost)`` sends the limit to
 the kernel with the task. The task reads it from its context, records what it
 actually used, and reports a provider's refusal by raising
 ``RateLimitedError``; both reach the engine with the task's outcome.
@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import warnings
 from datetime import timedelta
 from typing import Any
 
@@ -21,6 +22,7 @@ from orcher._proto import host_pb2
 from orcher.decorators import GlobalRegistry
 from orcher.worker.config import WorkerConfig
 from orcher.worker.worker import Worker
+from orcher.workflow.task_call import TaskCall
 from tests.support.messages import answered, task_message
 
 _names = itertools.count()
@@ -82,11 +84,61 @@ async def _scheduled(flow: Any) -> list[dict[str, Any]]:
 
 async def test_a_calls_rate_limit_reaches_the_kernel() -> None:
     async def flow(ctx: WorkflowContext) -> None:
-        await ctx.execute_task(ask_model, rate_limit=RateLimit("openai", cost=1200), prompt="hi")
+        await ctx.execute_task(ask_model, prompt="hi").rate_limit("openai", cost=1200)
 
     (scheduled,) = await _scheduled(flow)
     assert scheduled["rate_limit"]["key"] == "openai"
     assert int(scheduled["rate_limit"]["cost"]) == 1200
+
+
+async def test_calls_with_options_gather_like_any_coroutines() -> None:
+    async def flow(ctx: WorkflowContext) -> None:
+        first = asyncio.create_task(
+            ctx.execute_task(ask_model, prompt="a").rate_limit("key-a", 10)
+        )
+        await asyncio.gather(first, ctx.execute_task(ask_model, prompt="b").rate_limit("key-b", 10))
+
+    scheduled = await _scheduled(flow)
+    assert [s["rate_limit"]["key"] for s in scheduled] == ["key-a", "key-b"]
+
+
+@task(name="rate-limit-named-inputs")
+async def named_inputs(ctx: TaskContext, priority: str, timeout: int) -> str:
+    return priority
+
+
+async def test_option_names_are_a_tasks_own_inputs_when_it_takes_them() -> None:
+    registry = GlobalRegistry.get_instance()
+    if registry.get_task(named_inputs.__orcher_task__.name) is None:
+        registry.register_task(named_inputs.__orcher_task__)
+
+    async def flow(ctx: WorkflowContext) -> None:
+        await ctx.execute_task(named_inputs, priority="high", timeout=5).priority(3)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        (scheduled,) = await _scheduled(flow)
+    assert int(scheduled.get("priority", 0)) == 3
+    sent = json.loads(bytes(scheduled["input"][0]["data"]))
+    assert sent == {"priority": "high", "timeout": 5}
+
+
+async def test_an_option_keyword_still_works_but_is_deprecated() -> None:
+    async def flow(ctx: WorkflowContext) -> None:
+        await ctx.execute_task(ask_model, prompt="hi", priority=7)
+
+    with pytest.warns(DeprecationWarning, match="priority"):
+        (scheduled,) = await _scheduled(flow)
+    assert int(scheduled["priority"]) == 7
+    assert json.loads(bytes(scheduled["input"][0]["data"])) == {"prompt": "hi"}
+
+
+def test_options_are_set_before_the_call_runs() -> None:
+    call = TaskCall(lambda _options: asyncio.sleep(0))
+    call.send(None)
+    with pytest.raises(RuntimeError):
+        call.priority(1)
+    call.close()
 
 
 async def test_a_call_without_one_sends_none() -> None:
