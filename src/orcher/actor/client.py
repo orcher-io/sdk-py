@@ -9,7 +9,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import timedelta
 from typing import Any
+
+from orcher._proto import client_pb2
+from orcher.stream import DEFAULT_STREAM, StreamReader
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +67,41 @@ class ActorInvocationClient:
     @property
     def key(self) -> str:
         return self._key
+
+    def stream(
+        self,
+        name: str = DEFAULT_STREAM,
+        *,
+        operation_id: str | None = None,
+        offset: int = 0,
+        wait: timedelta = timedelta(seconds=60),
+    ) -> StreamReader:
+        """Read a stream this actor instance's operations write, live, from
+        ``offset``.
+
+        Iterate the reader for its chunks. Across every operation, it never
+        ends, so a chat UI can follow a conversation turn after turn; with
+        ``operation_id``, it reads only the chunks that operation wrote and
+        ends once it has finished.
+
+        Example:
+            >>> async for chunk in orcher.actor("Conversation", chat_id).stream("tokens"):
+            ...     print(chunk.value, end="", flush=True)
+        """
+        if self._bridge is None or not hasattr(self._bridge, "read_stream"):
+            raise RuntimeError("this actor client is not attached to a connected client")
+        return StreamReader(
+            self._bridge.read_stream,
+            {
+                "actor": client_pb2.ActorRef(
+                    actor_name=self._actor_name, key=self._key, operation_id=operation_id or ""
+                )
+            },
+            name,
+            offset,
+            wait,
+            follow_runs=False,
+        )
 
     async def invoke(
         self,

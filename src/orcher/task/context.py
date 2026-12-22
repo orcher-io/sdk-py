@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 
+from orcher.stream import DEFAULT_STREAM, StreamWriter
 from orcher.task.cancellation import CancellationToken
 from orcher.task.info import TaskInfo
 from orcher.task.rate_limit import RateLimit
@@ -78,6 +79,8 @@ class TaskContext:
         rate_limit: RateLimit | None = None,
         rate_limit_use: RateLimitUse | None = None,
         usage: TaskUsage | None = None,
+        stream_append: Callable[[bytes], Awaitable[bytes]] | None = None,
+        task_token: bytes = b"",
     ) -> None:
         """Initialize the task context.
 
@@ -94,6 +97,10 @@ class TaskContext:
                 rate limit, for the worker to read once the task ends.
             usage: Where the task records what it used of a model, for the
                 worker to read once the task ends.
+            stream_append: Hands an encoded ``StreamAppend`` to the worker
+                host and returns its encoded answer. Absent, the task cannot
+                write streams.
+            task_token: The task attempt's token, naming it as the writer.
         """
         self._info = info
         self._heartbeat_enabled = heartbeat_enabled
@@ -103,6 +110,8 @@ class TaskContext:
         self._rate_limit = rate_limit
         self._rate_limit_use = rate_limit_use
         self._usage = usage if usage is not None else TaskUsage()
+        self._stream_append = stream_append
+        self._task_token = task_token
 
     @property
     def info(self) -> TaskInfo:
@@ -161,6 +170,24 @@ class TaskContext:
             )
         if self._rate_limit_use is not None:
             self._rate_limit_use.used = used
+
+    def stream(self, name: str = DEFAULT_STREAM) -> StreamWriter:
+        """A stream of the task's workflow run, to write to as the task goes,
+        such as a model's tokens. Clients read it with
+        ``handle.stream(name)``, live, while the run goes on.
+
+        Example:
+            >>> async for token in model.stream(prompt):
+            ...     await ctx.stream("tokens").write(token)
+        """
+        if self._stream_append is None:
+            raise RuntimeError("this task context is not run by a worker, so it has no streams")
+        return StreamWriter(
+            name,
+            self._stream_append,
+            {"task_token": self._task_token},
+            self._cancellation_token.cancel,
+        )
 
     def record_usage(self, input_tokens: int, output_tokens: int) -> UsageRecord:
         """Record what one model call used: the tokens sent and the tokens it

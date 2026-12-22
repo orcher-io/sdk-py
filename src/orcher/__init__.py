@@ -88,6 +88,9 @@ from orcher.interceptors import (
     WorkflowInterceptorChain,
 )
 
+# Streams
+from orcher.stream import StreamChunk, StreamReader, StreamWriter
+
 # Task context - import specific items from task module
 from orcher.task import (
     CancellationToken,
@@ -167,6 +170,10 @@ __all__ = [
     "TaskInfo",
     "TaskReference",
     "CancellationToken",
+    # Streams
+    "StreamWriter",
+    "StreamReader",
+    "StreamChunk",
     # Core types
     "WorkflowExecution",
     "WorkflowStatus",

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar
 from orcher._internal.arguments import pack_arguments
 from orcher._proto import client_pb2 as pb
 from orcher.client import _protocol
+from orcher.stream import DEFAULT_STREAM, StreamReader
 from orcher.types import WorkflowExecution, WorkflowExecutionDescription, WorkflowStatus
 
 if TYPE_CHECKING:
@@ -64,6 +65,42 @@ class WorkflowHandle(Generic[T]):
 
     async def _call(self, message: pb.ClientCall) -> pb.ClientAnswer:
         return await self._client._call(message, workflow_id=self.workflow_id)
+
+    def stream(
+        self,
+        name: str = DEFAULT_STREAM,
+        *,
+        offset: int = 0,
+        wait: timedelta = timedelta(seconds=60),
+        follow_runs: bool = True,
+    ) -> StreamReader:
+        """Read a stream the run's tasks write, live, from ``offset``.
+
+        Iterate the reader for its chunks: it waits for each as it is written
+        and ends once the run has ended and every chunk is read. With
+        ``follow_runs``, a run that continued as a new run goes on with that
+        run's stream. Keep ``reader.next_offset`` to resume after a
+        disconnect.
+
+        Args:
+            name: The stream's name.
+            offset: The first chunk to read, from 0.
+            wait: How long one read waits for a new chunk before asking
+                again; at most 5 minutes.
+            follow_runs: Go on into the run that continues this one.
+
+        Example:
+            >>> async for chunk in handle.stream("tokens"):
+            ...     print(chunk.value, end="", flush=True)
+        """
+        return StreamReader(
+            self._client.read_stream,
+            {"workflow": self._ref()},
+            name,
+            offset,
+            wait,
+            follow_runs,
+        )
 
     async def result(self, timeout: float | None = None) -> T:
         """Wait for and return the workflow result.
