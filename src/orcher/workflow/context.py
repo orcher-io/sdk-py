@@ -685,6 +685,7 @@ class WorkflowContext:
         queue_timeout = options.queue_timeout
         priority = options.priority
         rate_limit = options.rate_limit
+        headers = options.headers
         # Resolve the task, however it was defined.
         #
         # A function decorated with @task carries its metadata directly. A
@@ -799,7 +800,10 @@ class WorkflowContext:
             # Independent of `timeout`: this bounds only the wait in the queue.
             "queue_timeout": _duration_parts(queue_timeout) if queue_timeout else None,
             "retry_policy": _normalize_retry_policy(effective_retry_policy),
-            "headers": [],
+            "headers": [
+                [name, {"data": list(value), "metadata": {"encoding": list(b"json")}}]
+                for name, value in headers
+            ],
             "priority": effective_priority,
             "rate_limit": (
                 {"key": rate_limit.key, "cost": rate_limit.cost} if rate_limit is not None else None
