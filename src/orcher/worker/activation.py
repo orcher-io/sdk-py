@@ -643,6 +643,7 @@ def _kernel_command(command: dict[str, Any]) -> kernel.Command:
                 heartbeat_timeout=_duration(fields.get("heartbeat_timeout")),
                 queue_timeout=_duration(fields.get("queue_timeout")),
                 retry_policy=_retry_policy(fields.get("retry_policy")),
+                headers={name: _payload(value) for name, value in fields.get("headers") or []},
                 priority=int(fields.get("priority") or 0),
                 rate_limit=_rate_limit(fields.get("rate_limit")),
             ),

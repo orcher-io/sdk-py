@@ -73,6 +73,7 @@ from orcher.interceptors.base import (
 from orcher.interceptors.chain import TaskInterceptorChain, WorkflowInterceptorChain
 from orcher.task.context import RateLimitUse
 from orcher.task.rate_limit import RateLimit
+from orcher.task.usage import TaskUsage
 from orcher.worker.activation import (
     AskedQuery,
     AskedUpdate,
@@ -250,11 +251,31 @@ def _send_heartbeat(host: Any, token: bytes, details: bytes | None) -> bool:
     return bool(answer.cancel_requested)
 
 
-def _task_result(token: bytes, result: bytes, used_cost: int = 0) -> bytes:
+def _usage(usage: TaskUsage | None) -> host_pb2.TaskUsage | None:
+    """What an attempt used of a model, as the host takes it; ``None`` when it
+    recorded nothing."""
+    if usage is None or usage.is_empty():
+        return None
+    return host_pb2.TaskUsage(
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        finish_reason=usage.finish_reason,
+        cost_micros=usage.cost_micros,
+        currency=usage.currency,
+    )
+
+
+def _task_result(
+    token: bytes, result: bytes, used_cost: int = 0, usage: TaskUsage | None = None
+) -> bytes:
     """An encoded ``TaskOutcome`` carrying a task's result, its JSON encoding,
-    and what it used against its rate limit (0: not recorded)."""
+    what it used against its rate limit (0: not recorded), and what it used of
+    a model."""
     return host_pb2.TaskOutcome(
-        token=token, value=_json_payload(result), rate_limit_used_cost=used_cost
+        token=token,
+        value=_json_payload(result),
+        rate_limit_used_cost=used_cost,
+        usage=_usage(usage),
     ).SerializeToString()
 
 
@@ -265,6 +286,7 @@ def _task_failure(
     non_retryable: bool,
     used_cost: int = 0,
     rate_limited_for: timedelta | None = None,
+    usage: TaskUsage | None = None,
 ) -> bytes:
     """An encoded ``TaskOutcome`` carrying a task's failure, what it used
     against its rate limit, and the wait a provider asked for when it refused
@@ -272,7 +294,9 @@ def _task_failure(
     failure = kernel_pb2.Failure(
         message=message, error_type=error_type, non_retryable=non_retryable
     )
-    outcome = host_pb2.TaskOutcome(token=token, failure=failure, rate_limit_used_cost=used_cost)
+    outcome = host_pb2.TaskOutcome(
+        token=token, failure=failure, rate_limit_used_cost=used_cost, usage=_usage(usage)
+    )
     if rate_limited_for is not None:
         outcome.rate_limited_for.FromTimedelta(rate_limited_for)
     return outcome.SerializeToString()
@@ -1023,6 +1047,8 @@ class Worker:
         token = request["task_token"]
         rate_limit_use = RateLimitUse()
         request["rate_limit_use"] = rate_limit_use
+        usage = TaskUsage()
+        request["usage"] = usage
 
         try:
             self._stats.tasks_in_progress += 1
@@ -1030,7 +1056,7 @@ class Worker:
             result = await self._execute_task(request)
 
             await self._get_host().complete_task(
-                _task_result(token, json.dumps(result).encode("utf-8"), rate_limit_use.used)
+                _task_result(token, json.dumps(result).encode("utf-8"), rate_limit_use.used, usage)
             )
 
             self._stats.tasks_executed += 1
@@ -1058,6 +1084,7 @@ class Worker:
                         bool(getattr(e, "non_retryable", False)),
                         rate_limit_use.used,
                         refused.retry_after if refused is not None else None,
+                        usage,
                     )
                 )
             except Exception as fail_error:
@@ -1632,6 +1659,7 @@ class Worker:
             heartbeat_sender=lambda details: _send_heartbeat(host, task_token, details),
             rate_limit=request.get("rate_limit"),
             rate_limit_use=request.get("rate_limit_use"),
+            usage=request.get("usage"),
         )
         cancellation_watch = asyncio.ensure_future(
             _watch_task_cancellation(host, task_token, ctx.cancellation_token)

@@ -15,6 +15,7 @@ from typing import Any
 from orcher.task.cancellation import CancellationToken
 from orcher.task.info import TaskInfo
 from orcher.task.rate_limit import RateLimit
+from orcher.task.usage import TaskUsage, UsageRecord, _tokens
 
 __all__ = ["TaskContext"]
 
@@ -76,6 +77,7 @@ class TaskContext:
         heartbeat_sender: Callable[[bytes | None], bool] | None = None,
         rate_limit: RateLimit | None = None,
         rate_limit_use: RateLimitUse | None = None,
+        usage: TaskUsage | None = None,
     ) -> None:
         """Initialize the task context.
 
@@ -90,6 +92,8 @@ class TaskContext:
                 workflow asked.
             rate_limit_use: Where the task records what it used against its
                 rate limit, for the worker to read once the task ends.
+            usage: Where the task records what it used of a model, for the
+                worker to read once the task ends.
         """
         self._info = info
         self._heartbeat_enabled = heartbeat_enabled
@@ -98,6 +102,7 @@ class TaskContext:
         self._logger: logging.LoggerAdapter[logging.Logger] | None = None
         self._rate_limit = rate_limit
         self._rate_limit_use = rate_limit_use
+        self._usage = usage if usage is not None else TaskUsage()
 
     @property
     def info(self) -> TaskInfo:
@@ -156,6 +161,25 @@ class TaskContext:
             )
         if self._rate_limit_use is not None:
             self._rate_limit_use.used = used
+
+    def record_usage(self, input_tokens: int, output_tokens: int) -> UsageRecord:
+        """Record what one model call used: the tokens sent and the tokens it
+        produced. Chain why it stopped and what it cost onto the record.
+
+        Calls add up: a task that calls a model three times records three
+        times, and the engine stores the sum with the attempt's outcome,
+        whatever its result.
+
+        Example:
+            >>> reply = await client.chat.completions.create(...)
+            >>> ctx.record_usage(
+            ...     reply.usage.prompt_tokens, reply.usage.completion_tokens
+            ... ).finish_reason(reply.choices[0].finish_reason).cost(0.0041, "USD")
+        """
+        usage = self._usage
+        usage.input_tokens += _tokens("input_tokens", input_tokens)
+        usage.output_tokens += _tokens("output_tokens", output_tokens)
+        return UsageRecord(usage)
 
     @property
     def start_to_close_timeout(self) -> timedelta | None:

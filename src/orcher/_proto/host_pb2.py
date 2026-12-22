@@ -15,7 +15,7 @@ from google.protobuf import duration_pb2 as google_dot_protobuf_dot_duration__pb
 from . import kernel_pb2 as kernel__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\nhost.proto\x12\x0eorcher.host.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x0ckernel.proto\"\xc9\x03\n\x0eTaskAssignment\x12\r\n\x05token\x18\x01 \x01(\x0c\x12\x0f\n\x07task_id\x18\x02 \x01(\t\x12\x11\n\ttask_type\x18\x03 \x01(\t\x12%\n\x03run\x18\x04 \x01(\x0b\x32\x18.orcher.kernel.v1.RunRef\x12(\n\x05input\x18\x05 \x03(\x0b\x32\x19.orcher.kernel.v1.Payload\x12\x0f\n\x07\x61ttempt\x18\x06 \x01(\r\x12\x32\n\x0f\x61ttempt_timeout\x18\x07 \x01(\x0b\x32\x19.google.protobuf.Duration\x12\x34\n\x11heartbeat_timeout\x18\x08 \x01(\x0b\x32\x19.google.protobuf.Duration\x12<\n\x07headers\x18\t \x03(\x0b\x32+.orcher.host.v1.TaskAssignment.HeadersEntry\x12/\n\nrate_limit\x18\n \x01(\x0b\x32\x1b.orcher.kernel.v1.RateLimit\x1aI\n\x0cHeadersEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12(\n\x05value\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload:\x02\x38\x01\"J\n\rTaskHeartbeat\x12\r\n\x05token\x18\x01 \x01(\x0c\x12*\n\x07\x64\x65tails\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\"+\n\x0fHeartbeatAnswer\x12\x18\n\x10\x63\x61ncel_requested\x18\x01 \x01(\x08\"\xd3\x01\n\x0bTaskOutcome\x12\r\n\x05token\x18\x01 \x01(\x0c\x12*\n\x05value\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.PayloadH\x00\x12,\n\x07\x66\x61ilure\x18\x03 \x01(\x0b\x32\x19.orcher.kernel.v1.FailureH\x00\x12\x1c\n\x14rate_limit_used_cost\x18\x04 \x01(\x04\x12\x33\n\x10rate_limited_for\x18\x05 \x01(\x0b\x32\x19.google.protobuf.DurationB\x08\n\x06result\"\xb6\x02\n\x0e\x41\x63torOperation\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\x12\x12\n\nactor_name\x18\x03 \x01(\t\x12\x0b\n\x03key\x18\x04 \x01(\t\x12\x11\n\toperation\x18\x05 \x01(\t\x12*\n\x07payload\x18\x06 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\x12\'\n\x04mode\x18\x07 \x01(\x0e\x32\x19.orcher.host.v1.ActorMode\x12>\n\x08metadata\x18\x08 \x03(\x0b\x32,.orcher.host.v1.ActorOperation.MetadataEntry\x1a/\n\rMetadataEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\"\x9d\x01\n\x0b\x41\x63torResult\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\x12*\n\x05value\x18\x03 \x01(\x0b\x32\x19.orcher.kernel.v1.PayloadH\x00\x12,\n\x07\x66\x61ilure\x18\x04 \x01(\x0b\x32\x19.orcher.kernel.v1.FailureH\x00\x42\x08\n\x06result*X\n\tActorMode\x12\x1a\n\x16\x41\x43TOR_MODE_UNSPECIFIED\x10\x00\x12\x18\n\x14\x41\x43TOR_MODE_EXCLUSIVE\x10\x01\x12\x15\n\x11\x41\x43TOR_MODE_SHARED\x10\x02\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\nhost.proto\x12\x0eorcher.host.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x0ckernel.proto\"\xc9\x03\n\x0eTaskAssignment\x12\r\n\x05token\x18\x01 \x01(\x0c\x12\x0f\n\x07task_id\x18\x02 \x01(\t\x12\x11\n\ttask_type\x18\x03 \x01(\t\x12%\n\x03run\x18\x04 \x01(\x0b\x32\x18.orcher.kernel.v1.RunRef\x12(\n\x05input\x18\x05 \x03(\x0b\x32\x19.orcher.kernel.v1.Payload\x12\x0f\n\x07\x61ttempt\x18\x06 \x01(\r\x12\x32\n\x0f\x61ttempt_timeout\x18\x07 \x01(\x0b\x32\x19.google.protobuf.Duration\x12\x34\n\x11heartbeat_timeout\x18\x08 \x01(\x0b\x32\x19.google.protobuf.Duration\x12<\n\x07headers\x18\t \x03(\x0b\x32+.orcher.host.v1.TaskAssignment.HeadersEntry\x12/\n\nrate_limit\x18\n \x01(\x0b\x32\x1b.orcher.kernel.v1.RateLimit\x1aI\n\x0cHeadersEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12(\n\x05value\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload:\x02\x38\x01\"J\n\rTaskHeartbeat\x12\r\n\x05token\x18\x01 \x01(\x0c\x12*\n\x07\x64\x65tails\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\"+\n\x0fHeartbeatAnswer\x12\x18\n\x10\x63\x61ncel_requested\x18\x01 \x01(\x08\"\xfd\x01\n\x0bTaskOutcome\x12\r\n\x05token\x18\x01 \x01(\x0c\x12*\n\x05value\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.PayloadH\x00\x12,\n\x07\x66\x61ilure\x18\x03 \x01(\x0b\x32\x19.orcher.kernel.v1.FailureH\x00\x12\x1c\n\x14rate_limit_used_cost\x18\x04 \x01(\x04\x12\x33\n\x10rate_limited_for\x18\x05 \x01(\x0b\x32\x19.google.protobuf.Duration\x12(\n\x05usage\x18\x06 \x01(\x0b\x32\x19.orcher.host.v1.TaskUsageB\x08\n\x06result\"\x92\x01\n\tTaskUsage\x12\x14\n\x0cinput_tokens\x18\x01 \x01(\x04\x12\x15\n\routput_tokens\x18\x02 \x01(\x04\x12\x15\n\rfinish_reason\x18\x03 \x01(\t\x12\x1a\n\x0e\x63ost_micro_usd\x18\x04 \x01(\x04\x42\x02\x18\x01\x12\x13\n\x0b\x63ost_micros\x18\x05 \x01(\x04\x12\x10\n\x08\x63urrency\x18\x06 \x01(\t\"\x99\x01\n\x0cStreamAppend\x12\x14\n\ntask_token\x18\x01 \x01(\x0cH\x00\x12<\n\x0f\x61\x63tor_operation\x18\x02 \x01(\x0b\x32!.orcher.host.v1.ActorOperationRefH\x00\x12+\n\x06\x63hunks\x18\x03 \x03(\x0b\x32\x1b.orcher.host.v1.StreamChunkB\x08\n\x06writer\"?\n\x11\x41\x63torOperationRef\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\"F\n\x0bStreamChunk\x12\x0e\n\x06stream\x18\x01 \x01(\t\x12\'\n\x04\x64\x61ta\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\";\n\x0eStreamAppended\x12\x0f\n\x07offsets\x18\x01 \x03(\x04\x12\x18\n\x10\x63\x61ncel_requested\x18\x02 \x01(\x08\"\xb6\x02\n\x0e\x41\x63torOperation\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\x12\x12\n\nactor_name\x18\x03 \x01(\t\x12\x0b\n\x03key\x18\x04 \x01(\t\x12\x11\n\toperation\x18\x05 \x01(\t\x12*\n\x07payload\x18\x06 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\x12\'\n\x04mode\x18\x07 \x01(\x0e\x32\x19.orcher.host.v1.ActorMode\x12>\n\x08metadata\x18\x08 \x03(\x0b\x32,.orcher.host.v1.ActorOperation.MetadataEntry\x1a/\n\rMetadataEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\"\x9d\x01\n\x0b\x41\x63torResult\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\x12*\n\x05value\x18\x03 \x01(\x0b\x32\x19.orcher.kernel.v1.PayloadH\x00\x12,\n\x07\x66\x61ilure\x18\x04 \x01(\x0b\x32\x19.orcher.kernel.v1.FailureH\x00\x42\x08\n\x06result*X\n\tActorMode\x12\x1a\n\x16\x41\x43TOR_MODE_UNSPECIFIED\x10\x00\x12\x18\n\x14\x41\x43TOR_MODE_EXCLUSIVE\x10\x01\x12\x15\n\x11\x41\x43TOR_MODE_SHARED\x10\x02\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -25,10 +25,12 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   DESCRIPTOR._options = None
   _TASKASSIGNMENT_HEADERSENTRY._options = None
   _TASKASSIGNMENT_HEADERSENTRY._serialized_options = b'8\001'
+  _TASKUSAGE.fields_by_name['cost_micro_usd']._options = None
+  _TASKUSAGE.fields_by_name['cost_micro_usd']._serialized_options = b'\030\001'
   _ACTOROPERATION_METADATAENTRY._options = None
   _ACTOROPERATION_METADATAENTRY._serialized_options = b'8\001'
-  _globals['_ACTORMODE']._serialized_start=1344
-  _globals['_ACTORMODE']._serialized_end=1432
+  _globals['_ACTORMODE']._serialized_start=1889
+  _globals['_ACTORMODE']._serialized_end=1977
   _globals['_TASKASSIGNMENT']._serialized_start=77
   _globals['_TASKASSIGNMENT']._serialized_end=534
   _globals['_TASKASSIGNMENT_HEADERSENTRY']._serialized_start=461
@@ -38,11 +40,21 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   _globals['_HEARTBEATANSWER']._serialized_start=612
   _globals['_HEARTBEATANSWER']._serialized_end=655
   _globals['_TASKOUTCOME']._serialized_start=658
-  _globals['_TASKOUTCOME']._serialized_end=869
-  _globals['_ACTOROPERATION']._serialized_start=872
-  _globals['_ACTOROPERATION']._serialized_end=1182
-  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_start=1135
-  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_end=1182
-  _globals['_ACTORRESULT']._serialized_start=1185
-  _globals['_ACTORRESULT']._serialized_end=1342
+  _globals['_TASKOUTCOME']._serialized_end=911
+  _globals['_TASKUSAGE']._serialized_start=914
+  _globals['_TASKUSAGE']._serialized_end=1060
+  _globals['_STREAMAPPEND']._serialized_start=1063
+  _globals['_STREAMAPPEND']._serialized_end=1216
+  _globals['_ACTOROPERATIONREF']._serialized_start=1218
+  _globals['_ACTOROPERATIONREF']._serialized_end=1281
+  _globals['_STREAMCHUNK']._serialized_start=1283
+  _globals['_STREAMCHUNK']._serialized_end=1353
+  _globals['_STREAMAPPENDED']._serialized_start=1355
+  _globals['_STREAMAPPENDED']._serialized_end=1414
+  _globals['_ACTOROPERATION']._serialized_start=1417
+  _globals['_ACTOROPERATION']._serialized_end=1727
+  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_start=1680
+  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_end=1727
+  _globals['_ACTORRESULT']._serialized_start=1730
+  _globals['_ACTORRESULT']._serialized_end=1887
 # @@protoc_insertion_point(module_scope)

@@ -3,6 +3,7 @@ its options set by chained methods before it is awaited."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Coroutine, Generator
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -26,6 +27,9 @@ class TaskCallOptions:
     queue_timeout: timedelta | None = None
     priority: int | None = None
     rate_limit: RateLimit | None = None
+    # Each header's name and its value, JSON-encoded; a later one of the
+    # same name replaces an earlier one.
+    headers: tuple[tuple[str, bytes], ...] = ()
     _set: frozenset[str] = field(default=frozenset(), repr=False)
 
 
@@ -81,6 +85,25 @@ class TaskCall(Coroutine[Any, Any, T], Generic[T]):
     def queue_timeout(self, timeout: timedelta) -> TaskCall[T]:
         """Set how long the task may wait in its queue before a worker starts it."""
         return self._with(queue_timeout=timeout)
+
+    def header(self, name: str, value: Any) -> TaskCall[T]:
+        """Send a header with the task: ``value`` JSON-encoded under ``name``.
+        The task reads it, and the engine records it with the step. Setting
+        the same name again replaces the value.
+
+        Example:
+            >>> await ctx.execute_task(ask_model, prompt=q).header(
+            ...     "orcher.llm", {"kind": "llm", "provider": "openai", "model": "gpt-4o"}
+            ... )
+        """
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("a header needs a name")
+        try:
+            encoded = json.dumps(value).encode("utf-8")
+        except (TypeError, ValueError) as error:
+            raise TypeError(f"header {name!r} must be JSON-serializable: {error}") from None
+        kept = tuple(header for header in self._options.headers if header[0] != name)
+        return self._with(headers=(*kept, (name, encoded)))
 
     def retry_policy(self, retry_policy: Any) -> TaskCall[T]:
         """Set how the task is retried on failure."""

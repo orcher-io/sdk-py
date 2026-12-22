@@ -103,7 +103,7 @@ LIST_ORDER_CLOSE_TIME_ASC: ListOrder
 LIST_ORDER_CLOSE_TIME_DESC: ListOrder
 
 class ClientCall(_message.Message):
-    __slots__ = ["start_workflow", "wait_for_result", "get_status", "describe", "list_workflows", "search_workflows", "send_event", "query", "update", "cancel", "terminate", "reset", "invoke_actor", "create_namespace", "get_namespace", "list_namespaces", "update_namespace", "deprecate_namespace", "delete_namespace", "namespace", "timeout"]
+    __slots__ = ["start_workflow", "wait_for_result", "get_status", "describe", "list_workflows", "search_workflows", "send_event", "query", "update", "cancel", "terminate", "reset", "invoke_actor", "create_namespace", "get_namespace", "list_namespaces", "update_namespace", "deprecate_namespace", "delete_namespace", "read_stream", "namespace", "timeout"]
     START_WORKFLOW_FIELD_NUMBER: _ClassVar[int]
     WAIT_FOR_RESULT_FIELD_NUMBER: _ClassVar[int]
     GET_STATUS_FIELD_NUMBER: _ClassVar[int]
@@ -123,6 +123,7 @@ class ClientCall(_message.Message):
     UPDATE_NAMESPACE_FIELD_NUMBER: _ClassVar[int]
     DEPRECATE_NAMESPACE_FIELD_NUMBER: _ClassVar[int]
     DELETE_NAMESPACE_FIELD_NUMBER: _ClassVar[int]
+    READ_STREAM_FIELD_NUMBER: _ClassVar[int]
     NAMESPACE_FIELD_NUMBER: _ClassVar[int]
     TIMEOUT_FIELD_NUMBER: _ClassVar[int]
     start_workflow: StartWorkflow
@@ -144,12 +145,13 @@ class ClientCall(_message.Message):
     update_namespace: UpdateNamespace
     deprecate_namespace: DeprecateNamespace
     delete_namespace: DeleteNamespace
+    read_stream: ReadStream
     namespace: str
     timeout: _duration_pb2.Duration
-    def __init__(self, start_workflow: _Optional[_Union[StartWorkflow, _Mapping]] = ..., wait_for_result: _Optional[_Union[WaitForResult, _Mapping]] = ..., get_status: _Optional[_Union[GetStatus, _Mapping]] = ..., describe: _Optional[_Union[Describe, _Mapping]] = ..., list_workflows: _Optional[_Union[ListWorkflows, _Mapping]] = ..., search_workflows: _Optional[_Union[SearchWorkflows, _Mapping]] = ..., send_event: _Optional[_Union[SendEvent, _Mapping]] = ..., query: _Optional[_Union[Query, _Mapping]] = ..., update: _Optional[_Union[Update, _Mapping]] = ..., cancel: _Optional[_Union[Cancel, _Mapping]] = ..., terminate: _Optional[_Union[Terminate, _Mapping]] = ..., reset: _Optional[_Union[Reset, _Mapping]] = ..., invoke_actor: _Optional[_Union[InvokeActor, _Mapping]] = ..., create_namespace: _Optional[_Union[CreateNamespace, _Mapping]] = ..., get_namespace: _Optional[_Union[GetNamespace, _Mapping]] = ..., list_namespaces: _Optional[_Union[ListNamespaces, _Mapping]] = ..., update_namespace: _Optional[_Union[UpdateNamespace, _Mapping]] = ..., deprecate_namespace: _Optional[_Union[DeprecateNamespace, _Mapping]] = ..., delete_namespace: _Optional[_Union[DeleteNamespace, _Mapping]] = ..., namespace: _Optional[str] = ..., timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ...) -> None: ...
+    def __init__(self, start_workflow: _Optional[_Union[StartWorkflow, _Mapping]] = ..., wait_for_result: _Optional[_Union[WaitForResult, _Mapping]] = ..., get_status: _Optional[_Union[GetStatus, _Mapping]] = ..., describe: _Optional[_Union[Describe, _Mapping]] = ..., list_workflows: _Optional[_Union[ListWorkflows, _Mapping]] = ..., search_workflows: _Optional[_Union[SearchWorkflows, _Mapping]] = ..., send_event: _Optional[_Union[SendEvent, _Mapping]] = ..., query: _Optional[_Union[Query, _Mapping]] = ..., update: _Optional[_Union[Update, _Mapping]] = ..., cancel: _Optional[_Union[Cancel, _Mapping]] = ..., terminate: _Optional[_Union[Terminate, _Mapping]] = ..., reset: _Optional[_Union[Reset, _Mapping]] = ..., invoke_actor: _Optional[_Union[InvokeActor, _Mapping]] = ..., create_namespace: _Optional[_Union[CreateNamespace, _Mapping]] = ..., get_namespace: _Optional[_Union[GetNamespace, _Mapping]] = ..., list_namespaces: _Optional[_Union[ListNamespaces, _Mapping]] = ..., update_namespace: _Optional[_Union[UpdateNamespace, _Mapping]] = ..., deprecate_namespace: _Optional[_Union[DeprecateNamespace, _Mapping]] = ..., delete_namespace: _Optional[_Union[DeleteNamespace, _Mapping]] = ..., read_stream: _Optional[_Union[ReadStream, _Mapping]] = ..., namespace: _Optional[str] = ..., timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ...) -> None: ...
 
 class ClientAnswer(_message.Message):
-    __slots__ = ["error", "started", "result", "status", "description", "page", "value", "reset_to", "namespace", "namespaces", "done"]
+    __slots__ = ["error", "started", "result", "status", "description", "page", "value", "reset_to", "namespace", "namespaces", "done", "stream_chunks"]
     ERROR_FIELD_NUMBER: _ClassVar[int]
     STARTED_FIELD_NUMBER: _ClassVar[int]
     RESULT_FIELD_NUMBER: _ClassVar[int]
@@ -161,6 +163,7 @@ class ClientAnswer(_message.Message):
     NAMESPACE_FIELD_NUMBER: _ClassVar[int]
     NAMESPACES_FIELD_NUMBER: _ClassVar[int]
     DONE_FIELD_NUMBER: _ClassVar[int]
+    STREAM_CHUNKS_FIELD_NUMBER: _ClassVar[int]
     error: ClientError
     started: Started
     result: WorkflowResult
@@ -172,7 +175,8 @@ class ClientAnswer(_message.Message):
     namespace: Namespace
     namespaces: NamespacePage
     done: Done
-    def __init__(self, error: _Optional[_Union[ClientError, _Mapping]] = ..., started: _Optional[_Union[Started, _Mapping]] = ..., result: _Optional[_Union[WorkflowResult, _Mapping]] = ..., status: _Optional[_Union[WorkflowStatus, str]] = ..., description: _Optional[_Union[WorkflowDescription, _Mapping]] = ..., page: _Optional[_Union[WorkflowPage, _Mapping]] = ..., value: _Optional[bytes] = ..., reset_to: _Optional[_Union[WorkflowRef, _Mapping]] = ..., namespace: _Optional[_Union[Namespace, _Mapping]] = ..., namespaces: _Optional[_Union[NamespacePage, _Mapping]] = ..., done: _Optional[_Union[Done, _Mapping]] = ...) -> None: ...
+    stream_chunks: StreamChunks
+    def __init__(self, error: _Optional[_Union[ClientError, _Mapping]] = ..., started: _Optional[_Union[Started, _Mapping]] = ..., result: _Optional[_Union[WorkflowResult, _Mapping]] = ..., status: _Optional[_Union[WorkflowStatus, str]] = ..., description: _Optional[_Union[WorkflowDescription, _Mapping]] = ..., page: _Optional[_Union[WorkflowPage, _Mapping]] = ..., value: _Optional[bytes] = ..., reset_to: _Optional[_Union[WorkflowRef, _Mapping]] = ..., namespace: _Optional[_Union[Namespace, _Mapping]] = ..., namespaces: _Optional[_Union[NamespacePage, _Mapping]] = ..., done: _Optional[_Union[Done, _Mapping]] = ..., stream_chunks: _Optional[_Union[StreamChunks, _Mapping]] = ...) -> None: ...
 
 class Done(_message.Message):
     __slots__ = []
@@ -473,6 +477,64 @@ class InvokeActor(_message.Message):
     idempotency_key: str
     priority: int
     def __init__(self, actor_name: _Optional[str] = ..., key: _Optional[str] = ..., operation: _Optional[str] = ..., payload: _Optional[bytes] = ..., operation_timeout: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., idempotency_key: _Optional[str] = ..., priority: _Optional[int] = ...) -> None: ...
+
+class ReadStream(_message.Message):
+    __slots__ = ["workflow", "actor", "stream", "offset", "max_chunks", "wait"]
+    WORKFLOW_FIELD_NUMBER: _ClassVar[int]
+    ACTOR_FIELD_NUMBER: _ClassVar[int]
+    STREAM_FIELD_NUMBER: _ClassVar[int]
+    OFFSET_FIELD_NUMBER: _ClassVar[int]
+    MAX_CHUNKS_FIELD_NUMBER: _ClassVar[int]
+    WAIT_FIELD_NUMBER: _ClassVar[int]
+    workflow: WorkflowRef
+    actor: ActorRef
+    stream: str
+    offset: int
+    max_chunks: int
+    wait: _duration_pb2.Duration
+    def __init__(self, workflow: _Optional[_Union[WorkflowRef, _Mapping]] = ..., actor: _Optional[_Union[ActorRef, _Mapping]] = ..., stream: _Optional[str] = ..., offset: _Optional[int] = ..., max_chunks: _Optional[int] = ..., wait: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ...) -> None: ...
+
+class ActorRef(_message.Message):
+    __slots__ = ["actor_name", "key", "operation_id"]
+    ACTOR_NAME_FIELD_NUMBER: _ClassVar[int]
+    KEY_FIELD_NUMBER: _ClassVar[int]
+    OPERATION_ID_FIELD_NUMBER: _ClassVar[int]
+    actor_name: str
+    key: str
+    operation_id: str
+    def __init__(self, actor_name: _Optional[str] = ..., key: _Optional[str] = ..., operation_id: _Optional[str] = ...) -> None: ...
+
+class StreamChunks(_message.Message):
+    __slots__ = ["chunks", "next_offset", "closed", "run_id", "successor_run_id", "first_available_offset"]
+    CHUNKS_FIELD_NUMBER: _ClassVar[int]
+    NEXT_OFFSET_FIELD_NUMBER: _ClassVar[int]
+    CLOSED_FIELD_NUMBER: _ClassVar[int]
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    SUCCESSOR_RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    FIRST_AVAILABLE_OFFSET_FIELD_NUMBER: _ClassVar[int]
+    chunks: _containers.RepeatedCompositeFieldContainer[StreamChunkRead]
+    next_offset: int
+    closed: bool
+    run_id: str
+    successor_run_id: str
+    first_available_offset: int
+    def __init__(self, chunks: _Optional[_Iterable[_Union[StreamChunkRead, _Mapping]]] = ..., next_offset: _Optional[int] = ..., closed: bool = ..., run_id: _Optional[str] = ..., successor_run_id: _Optional[str] = ..., first_available_offset: _Optional[int] = ...) -> None: ...
+
+class StreamChunkRead(_message.Message):
+    __slots__ = ["offset", "data", "attempt", "task_id", "operation_id", "written_at"]
+    OFFSET_FIELD_NUMBER: _ClassVar[int]
+    DATA_FIELD_NUMBER: _ClassVar[int]
+    ATTEMPT_FIELD_NUMBER: _ClassVar[int]
+    TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    OPERATION_ID_FIELD_NUMBER: _ClassVar[int]
+    WRITTEN_AT_FIELD_NUMBER: _ClassVar[int]
+    offset: int
+    data: bytes
+    attempt: int
+    task_id: str
+    operation_id: str
+    written_at: _timestamp_pb2.Timestamp
+    def __init__(self, offset: _Optional[int] = ..., data: _Optional[bytes] = ..., attempt: _Optional[int] = ..., task_id: _Optional[str] = ..., operation_id: _Optional[str] = ..., written_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class Namespace(_message.Message):
     __slots__ = ["name", "status", "description", "owner_email", "retention_period_days", "data", "created_at", "updated_at"]

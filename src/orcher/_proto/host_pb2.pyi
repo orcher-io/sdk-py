@@ -63,18 +63,70 @@ class HeartbeatAnswer(_message.Message):
     def __init__(self, cancel_requested: bool = ...) -> None: ...
 
 class TaskOutcome(_message.Message):
-    __slots__ = ["token", "value", "failure", "rate_limit_used_cost", "rate_limited_for"]
+    __slots__ = ["token", "value", "failure", "rate_limit_used_cost", "rate_limited_for", "usage"]
     TOKEN_FIELD_NUMBER: _ClassVar[int]
     VALUE_FIELD_NUMBER: _ClassVar[int]
     FAILURE_FIELD_NUMBER: _ClassVar[int]
     RATE_LIMIT_USED_COST_FIELD_NUMBER: _ClassVar[int]
     RATE_LIMITED_FOR_FIELD_NUMBER: _ClassVar[int]
+    USAGE_FIELD_NUMBER: _ClassVar[int]
     token: bytes
     value: _kernel_pb2.Payload
     failure: _kernel_pb2.Failure
     rate_limit_used_cost: int
     rate_limited_for: _duration_pb2.Duration
-    def __init__(self, token: _Optional[bytes] = ..., value: _Optional[_Union[_kernel_pb2.Payload, _Mapping]] = ..., failure: _Optional[_Union[_kernel_pb2.Failure, _Mapping]] = ..., rate_limit_used_cost: _Optional[int] = ..., rate_limited_for: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ...) -> None: ...
+    usage: TaskUsage
+    def __init__(self, token: _Optional[bytes] = ..., value: _Optional[_Union[_kernel_pb2.Payload, _Mapping]] = ..., failure: _Optional[_Union[_kernel_pb2.Failure, _Mapping]] = ..., rate_limit_used_cost: _Optional[int] = ..., rate_limited_for: _Optional[_Union[_duration_pb2.Duration, _Mapping]] = ..., usage: _Optional[_Union[TaskUsage, _Mapping]] = ...) -> None: ...
+
+class TaskUsage(_message.Message):
+    __slots__ = ["input_tokens", "output_tokens", "finish_reason", "cost_micro_usd", "cost_micros", "currency"]
+    INPUT_TOKENS_FIELD_NUMBER: _ClassVar[int]
+    OUTPUT_TOKENS_FIELD_NUMBER: _ClassVar[int]
+    FINISH_REASON_FIELD_NUMBER: _ClassVar[int]
+    COST_MICRO_USD_FIELD_NUMBER: _ClassVar[int]
+    COST_MICROS_FIELD_NUMBER: _ClassVar[int]
+    CURRENCY_FIELD_NUMBER: _ClassVar[int]
+    input_tokens: int
+    output_tokens: int
+    finish_reason: str
+    cost_micro_usd: int
+    cost_micros: int
+    currency: str
+    def __init__(self, input_tokens: _Optional[int] = ..., output_tokens: _Optional[int] = ..., finish_reason: _Optional[str] = ..., cost_micro_usd: _Optional[int] = ..., cost_micros: _Optional[int] = ..., currency: _Optional[str] = ...) -> None: ...
+
+class StreamAppend(_message.Message):
+    __slots__ = ["task_token", "actor_operation", "chunks"]
+    TASK_TOKEN_FIELD_NUMBER: _ClassVar[int]
+    ACTOR_OPERATION_FIELD_NUMBER: _ClassVar[int]
+    CHUNKS_FIELD_NUMBER: _ClassVar[int]
+    task_token: bytes
+    actor_operation: ActorOperationRef
+    chunks: _containers.RepeatedCompositeFieldContainer[StreamChunk]
+    def __init__(self, task_token: _Optional[bytes] = ..., actor_operation: _Optional[_Union[ActorOperationRef, _Mapping]] = ..., chunks: _Optional[_Iterable[_Union[StreamChunk, _Mapping]]] = ...) -> None: ...
+
+class ActorOperationRef(_message.Message):
+    __slots__ = ["operation_id", "execution_id"]
+    OPERATION_ID_FIELD_NUMBER: _ClassVar[int]
+    EXECUTION_ID_FIELD_NUMBER: _ClassVar[int]
+    operation_id: str
+    execution_id: str
+    def __init__(self, operation_id: _Optional[str] = ..., execution_id: _Optional[str] = ...) -> None: ...
+
+class StreamChunk(_message.Message):
+    __slots__ = ["stream", "data"]
+    STREAM_FIELD_NUMBER: _ClassVar[int]
+    DATA_FIELD_NUMBER: _ClassVar[int]
+    stream: str
+    data: _kernel_pb2.Payload
+    def __init__(self, stream: _Optional[str] = ..., data: _Optional[_Union[_kernel_pb2.Payload, _Mapping]] = ...) -> None: ...
+
+class StreamAppended(_message.Message):
+    __slots__ = ["offsets", "cancel_requested"]
+    OFFSETS_FIELD_NUMBER: _ClassVar[int]
+    CANCEL_REQUESTED_FIELD_NUMBER: _ClassVar[int]
+    offsets: _containers.RepeatedScalarFieldContainer[int]
+    cancel_requested: bool
+    def __init__(self, offsets: _Optional[_Iterable[int]] = ..., cancel_requested: bool = ...) -> None: ...
 
 class ActorOperation(_message.Message):
     __slots__ = ["operation_id", "execution_id", "actor_name", "key", "operation", "payload", "mode", "metadata"]
