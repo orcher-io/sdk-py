@@ -470,6 +470,25 @@ impl PyWorkerHost {
         })
     }
 
+    /// `append_stream(append: bytes) -> Awaitable[bytes]`
+    ///
+    /// Appends chunks to a stream, an encoded `orcher.host.v1.StreamAppend`
+    /// from a running task or an exclusive actor operation, and resolves to
+    /// an encoded `StreamAppended`: each chunk's offset, and whether the task
+    /// has been asked to cancel. The host resends a write that did not get
+    /// through, so each chunk is sent once. Raises `ValueError` for bytes that
+    /// are not one, and `RuntimeError` for a writer the host does not hold.
+    fn append_stream<'py>(&self, py: Python<'py>, append: &[u8]) -> PyResult<Bound<'py, PyAny>> {
+        let append = append.to_vec();
+        let host = self.encoded.clone();
+        now_or_later(py, async move {
+            host.append_stream(&append)
+                .await
+                .map(Cow::<'static, [u8]>::Owned)
+                .map_err(|e| answer_error("the stream write was not taken", e))
+        })
+    }
+
     /// `next_actor_operation() -> Awaitable[bytes | None]`
     ///
     /// The next actor operation, an encoded `orcher.host.v1.ActorOperation`;

@@ -7,9 +7,11 @@ SharedActorContext (semantically read-only) for shared operations.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from orcher.actor.types import ActorKey
+from orcher.stream import DEFAULT_STREAM, StreamWriter
 
 if TYPE_CHECKING:
     from orcher.actor.state.manager import ActorStateManager
@@ -43,11 +45,16 @@ class ActorContext:
         state_manager: ActorStateManager,
         execution_id: str,
         workflow_execution_id: str | None = None,
+        *,
+        operation_id: str = "",
+        stream_append: Callable[[bytes], Awaitable[bytes]] | None = None,
     ) -> None:
         self._actor_key = actor_key
         self._state_manager = state_manager
         self._execution_id = execution_id
         self._workflow_execution_id = workflow_execution_id
+        self._operation_id = operation_id
+        self._stream_append = stream_append
 
     @property
     def actor_name(self) -> str:
@@ -83,6 +90,30 @@ class ActorContext:
         """Generate a deterministic UUID from the actor key and a seed string."""
         namespace = self._actor_key.to_workflow_id()
         return uuid.uuid5(namespace, seed)
+
+    def stream(self, name: str = DEFAULT_STREAM) -> StreamWriter:
+        """A stream of this actor instance, to write to as the operation goes,
+        such as a model's tokens for a conversation. Clients read it with
+        ``client.actor(name, key).stream(name)``: the whole instance's,
+        across operations, or one operation's. Only an exclusive operation
+        writes streams.
+
+        Example:
+            >>> async for token in model.stream(prompt):
+            ...     await ctx.stream("tokens").write(token)
+        """
+        if self._stream_append is None:
+            raise RuntimeError("this actor context is not run by a worker, so it has no streams")
+        return StreamWriter(
+            name,
+            self._stream_append,
+            {
+                "actor_operation": {
+                    "operation_id": self._operation_id,
+                    "execution_id": self._execution_id,
+                }
+            },
+        )
 
 
 class SharedActorContext:

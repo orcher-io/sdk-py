@@ -312,6 +312,11 @@ class WorkerHost:
     async def complete_task(self, outcome: bytes) -> None:
         """Report an encoded ``orcher.host.v1.TaskOutcome``: a result or a failure."""
         ...
+    async def append_stream(self, append: bytes) -> bytes:
+        """Append an encoded ``orcher.host.v1.StreamAppend``; return an encoded
+        ``StreamAppended``: each chunk's offset, and whether the task was asked
+        to cancel."""
+        ...
     async def next_actor_operation(self) -> bytes | None: ...
     async def complete_actor_operation(self, result: bytes) -> None:
         """Report an encoded ``orcher.host.v1.ActorResult``: a result or a failure."""

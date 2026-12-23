@@ -197,6 +197,14 @@ class Client:
             actor_name = metadata.name
         return ActorInvocationClient(self, actor_name, key)
 
+    async def read_stream(self, read: pb.ReadStream) -> pb.StreamChunks:
+        """Read a stream once, as an encoded-protocol ``ReadStream`` names
+        it. Most code reads through ``stream(name)`` on a workflow handle or an
+        actor client, which follows the stream as it is written."""
+        workflow_id = read.workflow.workflow_id if read.HasField("workflow") else "unknown"
+        answer = await self._call(pb.ClientCall(read_stream=read), workflow_id=workflow_id)
+        return answer.stream_chunks
+
     async def invoke_actor_operation(
         self,
         *,

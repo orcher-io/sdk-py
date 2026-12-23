@@ -1660,6 +1660,8 @@ class Worker:
             rate_limit=request.get("rate_limit"),
             rate_limit_use=request.get("rate_limit_use"),
             usage=request.get("usage"),
+            stream_append=lambda append: host.append_stream(append),
+            task_token=task_token,
         )
         cancellation_watch = asyncio.ensure_future(
             _watch_task_cancellation(host, task_token, ctx.cancellation_token)
@@ -1860,6 +1862,12 @@ class Worker:
                 actor_key=actor_key,
                 state_manager=state_manager,
                 execution_id=execution_id,
+                operation_id=request.get("operation_id", ""),
+                stream_append=(
+                    (lambda append, host=self._host: host.append_stream(append))
+                    if self._host is not None
+                    else None
+                ),
             )
 
         # A fresh actor instance per operation; state lives in the state manager.
