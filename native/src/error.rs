@@ -60,7 +60,7 @@ pub fn core_error_to_py(error: CoreError) -> PyErr {
             ));
             // Carried as attributes so the Python layer can name the
             // conflicting run without parsing the message.
-            Python::with_gil(|py| {
+            Python::attach(|py| {
                 let value = err.value(py);
                 let _ = value.setattr("workflow_id", workflow_id.clone());
                 let _ = value.setattr("run_id", run_id.clone());

@@ -42,7 +42,7 @@ use crate::seal::PyPayloadSeal;
 /// without a trip through the event loop.
 #[pyclass(module = "orcher._native", frozen)]
 pub struct Ready {
-    value: PyObject,
+    value: Py<PyAny>,
 }
 
 #[pymethods]

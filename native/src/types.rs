@@ -27,7 +27,7 @@ impl PyPayload {
             let mut map = HashMap::new();
             for (key, value) in dict.iter() {
                 let key_str: String = key.extract()?;
-                let value_bytes: Vec<u8> = if let Ok(bytes) = value.downcast::<PyBytes>() {
+                let value_bytes: Vec<u8> = if let Ok(bytes) = value.cast::<PyBytes>() {
                     bytes.as_bytes().to_vec()
                 } else if let Ok(s) = value.extract::<String>() {
                     s.into_bytes()
@@ -53,7 +53,7 @@ impl PyPayload {
 
     /// Create a Payload by serializing a value as JSON.
     #[staticmethod]
-    fn from_json(py: Python<'_>, value: PyObject) -> PyResult<Self> {
+    fn from_json(py: Python<'_>, value: Py<PyAny>) -> PyResult<Self> {
         let json_module = py.import("json")?;
         let json_str: String = json_module.call_method1("dumps", (value,))?.extract()?;
 
@@ -71,7 +71,7 @@ impl PyPayload {
     }
 
     /// Deserialize the payload data as JSON and return the Python value.
-    fn to_json(&self, py: Python<'_>) -> PyResult<PyObject> {
+    fn to_json(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         match self.inner.to_json::<serde_json::Value>() {
             Ok(value) => {
                 let json_module = py.import("json")?;

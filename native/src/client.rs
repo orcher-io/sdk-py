@@ -20,7 +20,7 @@ use orcher_sdk_core::{ConnectOptions, Connection, ProtocolClient};
 use crate::seal::PyPayloadSeal;
 
 /// Connection settings for `Client`.
-#[pyclass(name = "ClientConfig")]
+#[pyclass(name = "ClientConfig", from_py_object)]
 #[derive(Clone, Debug)]
 pub struct PyClientConfig {
     /// Server URL (e.g., "http://localhost:50051")
