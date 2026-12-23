@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn bytes_that_are_not_the_messages_are_refused() {
-        pyo3::prepare_freethreaded_python();
+        pyo3::Python::initialize();
         let refused = _kernel_execution_result("run", &[0xff, 0xff, 0xff]).unwrap_err();
         Python::attach(|py| {
             assert!(refused.is_instance_of::<PyValueError>(py));
