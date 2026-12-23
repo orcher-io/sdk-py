@@ -1,0 +1,65 @@
+name: Retry starved CI jobs
+
+# CI jobs that GitHub cancelled because no runner took them (macOS arm64
+# runners are often short) are re-run here, every hour, for three days. Only
+# jobs cancelled for want of a runner are re-run, and only in the latest CI
+# run of their branch: a test that failed, a job someone cancelled, and a run
+# a newer push replaced are left as they are.
+
+on:
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: ci-retry
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run CI jobs that found no runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          since=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          # Runs newest first; the first seen for each branch is its latest.
+          runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?created=>=$since&per_page=100" \
+            --jq '.workflow_runs[] | [.id, .head_branch, .status] | @tsv')
+          declare -A seen
+          while IFS=$'\t' read -r run branch status; do
+            [ -z "$run" ] && continue
+            [ -n "${seen[$branch]:-}" ] && continue
+            seen[$branch]=1
+            [ "$status" = "completed" ] || continue
+            jobs=$(gh api "repos/$REPO/actions/runs/$run/jobs?filter=latest&per_page=100")
+            not_run=$(jq -r '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .id' <<<"$jobs")
+            [ -z "$not_run" ] && continue
+            starved=()
+            for job in $(jq -r '.jobs[] | select(.conclusion == "cancelled") | .id' <<<"$jobs"); do
+              if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' \
+                  | grep -q "not acquired by Runner"; then
+                starved+=("$job")
+              fi
+            done
+            [ ${#starved[@]} -eq 0 ] && continue
+            if [ "$(wc -l <<<"$not_run")" -eq ${#starved[@]} ]; then
+              # Nothing else in the run failed: every starved job at once.
+              echo "Re-running the ${#starved[@]} starved jobs of $branch (run $run)"
+              gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" \
+                || echo "::warning::could not re-run run $run"
+            else
+              # Something else failed too, and is not re-run here. A run takes
+              # one re-run at a time: one starved job now, the next on a later
+              # hour.
+              echo "Re-running job ${starved[0]} of $branch (run $run)"
+              gh api -X POST "repos/$REPO/actions/jobs/${starved[0]}/rerun" \
+                || echo "::warning::could not re-run job ${starved[0]}"
+            fi
+          done <<<"$runs"
