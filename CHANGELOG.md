@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.5](https://github.com/orcher-io/sdk-py/compare/v0.5.4...v0.5.5) (2026-12-24)
+
+
+### Features
+
+* **deps:** move to orcher-sdk-core 0.28 ([#149](https://github.com/orcher-io/sdk-py/issues/149)) ([d638743](https://github.com/orcher-io/sdk-py/commit/d638743358d71352e7e7b4e42a24364a0b2b1eb0))
+* record task usage and send headers with a task call ([#142](https://github.com/orcher-io/sdk-py/issues/142)) ([899d6b0](https://github.com/orcher-io/sdk-py/commit/899d6b03de06ecf8cec276793604bba48ec902bb))
+* run a task call under a provider rate limit ([#140](https://github.com/orcher-io/sdk-py/issues/140)) ([46ddb78](https://github.com/orcher-io/sdk-py/commit/46ddb785a556db8d61bd96d555a754ec630e8e21))
+* write and read streams ([#143](https://github.com/orcher-io/sdk-py/issues/143)) ([3b9c0cc](https://github.com/orcher-io/sdk-py/commit/3b9c0cc4c93ff06974b7c1b11f097cd1f2577364))
+
+
+### Bug Fixes
+
+* **deps:** update PyO3 to 0.30, and audit dependencies in CI ([#146](https://github.com/orcher-io/sdk-py/issues/146)) ([a67fdd5](https://github.com/orcher-io/sdk-py/commit/a67fdd56bad7cf52fb6dfeff93d9834acff6a27b))
+
 ## [0.5.4](https://github.com/orcher-io/sdk-py/compare/v0.5.3...v0.5.4) (2026-12-20)
 
 
