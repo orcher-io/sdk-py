@@ -19,7 +19,13 @@ from orcher.interceptors.base import (
     TaskInterceptor,
     WorkflowInterceptor,
 )
-from orcher.worker.config import WorkerConfig, _undeclared_if_blank, warn_ignored
+from orcher.worker.config import (
+    Transport,
+    WorkerConfig,
+    _undeclared_if_blank,
+    check_transport,
+    warn_ignored,
+)
 
 if TYPE_CHECKING:
     from orcher.worker.worker import Worker
@@ -102,6 +108,7 @@ class WorkerBuilder:
         self._tls_client_key_path: str | None = None
         self._encryption: Encryption | None = None
         self._compression: Compression | None = None
+        self._transport: Transport = "poll"
 
         # Auto-discovery settings
         self._auto_discover_paths: list[str] | None = None
@@ -495,6 +502,28 @@ class WorkerBuilder:
         self._compression = compression
         return self
 
+    def transport(self, transport: Transport) -> WorkerBuilder:
+        """
+        Choose how the worker takes work from the engine (default: "poll").
+
+        With "stream" the worker holds one stream per process, on which the
+        engine pushes work as the worker has room for it. A worker whose
+        engine does not serve the stream polls instead. See
+        ``WorkerConfig.transport``.
+
+        Args:
+            transport: "poll" or "stream".
+
+        Returns:
+            Builder instance for chaining
+
+        Example:
+            >>> builder.transport("stream")
+        """
+        check_transport(transport)
+        self._transport = transport
+        return self
+
     def tls(
         self,
         ca_cert_path: str | os.PathLike[str] | None = None,
@@ -770,6 +799,7 @@ class WorkerBuilder:
         config_kwargs["tls_client_key_path"] = self._tls_client_key_path
         config_kwargs["encryption"] = self._encryption
         config_kwargs["compression"] = self._compression
+        config_kwargs["transport"] = self._transport
 
         config = WorkerConfig(**config_kwargs)
 

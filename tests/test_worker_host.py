@@ -170,6 +170,7 @@ async def test_the_host_is_started_with_the_workers_configuration() -> None:
         "task_pollers": 7,
         "actor_pollers": 8,
         "max_sessions": 10,
+        "transport": "poll",
         "shutdown_grace_ms": 2_500,
         "max_live_runs": 0,
         "max_loop_delay_ms": None,

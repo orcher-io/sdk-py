@@ -34,7 +34,7 @@ Example:
 """
 
 from orcher.worker.builder import WorkerBuilder
-from orcher.worker.config import WorkerConfig
+from orcher.worker.config import Transport, WorkerConfig
 
 # Execution Pool (concurrent execution)
 from orcher.worker.execution_pool import (
@@ -72,6 +72,7 @@ __all__ = [
     # Worker
     "Worker",
     "WorkerConfig",
+    "Transport",
     "WorkerBuilder",
     "WorkerState",
     # Pollers

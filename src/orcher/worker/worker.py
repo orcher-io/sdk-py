@@ -817,6 +817,7 @@ class Worker:
             "task_pollers": config.task_poller_count,
             "actor_pollers": config.actor_poller_count,
             "max_sessions": config.max_sessions,
+            "transport": config.transport,
             "shutdown_grace_ms": config.shutdown_grace_time_ms,
             "max_live_runs": config.max_live_runs,
             "max_loop_delay_ms": config.max_loop_delay_ms,
