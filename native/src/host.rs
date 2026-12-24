@@ -108,6 +108,8 @@ struct ConfigJson {
     task_pollers: Option<usize>,
     actor_pollers: Option<usize>,
     max_sessions: Option<usize>,
+    /// How the worker takes work: `poll` (the default) or `stream`.
+    transport: Option<String>,
     shutdown_grace_ms: Option<u64>,
     max_live_runs: Option<usize>,
     verify_activations: Option<bool>,
@@ -219,6 +221,15 @@ impl ConfigJson {
         }
         if let Some(max_sessions) = self.max_sessions {
             config = config.with_max_sessions(max_sessions);
+        }
+        match self.transport.as_deref() {
+            None | Some("poll") => {}
+            Some("stream") => config = config.with_transport(orcher_sdk_core::Transport::Stream),
+            Some(other) => {
+                return Err(format!(
+                    "transport must be 'poll' or 'stream', not '{other}'"
+                ))
+            }
         }
         if let Some(ms) = self.shutdown_grace_ms {
             config = config.with_shutdown_grace(Duration::from_millis(ms));
@@ -649,6 +660,28 @@ mod tests {
         serde_json::from_str::<ConfigJson>(json)
             .map_err(|e| e.to_string())?
             .into_host_config(None)
+    }
+
+    #[test]
+    fn the_transport_is_poll_unless_stream_is_asked_for() {
+        let with = |transport: &str| {
+            config(&format!(
+                r#"{{ "server_url": "http://x:1", "task_queue": "q", "namespace": "n"{transport} }}"#
+            ))
+        };
+        assert_eq!(
+            with("").unwrap().transport,
+            orcher_sdk_core::Transport::Poll
+        );
+        assert_eq!(
+            with(r#", "transport": "poll""#).unwrap().transport,
+            orcher_sdk_core::Transport::Poll
+        );
+        assert_eq!(
+            with(r#", "transport": "stream""#).unwrap().transport,
+            orcher_sdk_core::Transport::Stream
+        );
+        assert!(with(r#", "transport": "grpc""#).is_err());
     }
 
     #[test]

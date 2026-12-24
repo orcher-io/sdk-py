@@ -9,11 +9,27 @@ import uuid
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TypeVar
+from typing import Literal, TypeVar, get_args
 
 from orcher.encryption import Compression, Encryption, check_compression, check_encryption
 
 _T = TypeVar("_T")
+
+Transport = Literal["poll", "stream"]
+"""How a worker takes work from the engine.
+
+- ``"poll"``: each poller long-polls the engine. The default.
+- ``"stream"``: one stream per worker process, on which the engine pushes work
+  as the worker has room for it. A worker whose engine does not serve the
+  stream, or whose stream keeps failing, polls instead.
+"""
+
+
+def check_transport(transport: object) -> None:
+    """Raise ValueError unless ``transport`` is a known transport."""
+    if transport not in get_args(Transport):
+        known = " or ".join(repr(name) for name in get_args(Transport))
+        raise ValueError(f"transport must be {known}, got {transport!r}")
 
 # The defaults of the options the worker no longer uses, which it warns about
 # when they are set to anything else.
@@ -147,6 +163,11 @@ class WorkerConfig:
             the work waiting rather than failing it. Names, ids, task queues,
             labels, annotations, headers, error messages and stack traces are
             not encrypted. Not read by from_env.
+        transport: How the worker takes work from the engine: "poll" (the
+            default), each poller long-polling, or "stream", one stream per
+            process on which the engine pushes work as the worker has room
+            for it. A worker whose engine does not serve the stream polls
+            instead. Not read by from_env.
         compression: Optional "gzip". Compresses every payload the worker
             sends and decompresses every payload it receives; clients and
             other workers must be given the same. With encryption, payloads
@@ -212,6 +233,9 @@ class WorkerConfig:
 
     # Sessions
     max_sessions: int = 10
+
+    # How the worker takes work from the engine.
+    transport: Transport = "poll"
 
     # Multi-tenancy (optional). When set, the worker sends it to the server in
     # the `X-Organization-Id` header, enabling organization-level quotas and
@@ -294,6 +318,7 @@ class WorkerConfig:
 
         check_encryption(self.encryption)
         check_compression(self.compression)
+        check_transport(self.transport)
 
     @classmethod
     def from_env(cls, prefix: str = "ORCHER_") -> "WorkerConfig":
