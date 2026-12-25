@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
@@ -20,6 +21,8 @@ from orcher.converter.payload import (
     METADATA_ENCODING,
     Payload,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "JsonDataConverter",
@@ -284,11 +287,32 @@ class JsonDataConverter(DataConverter):
         if encoding == "binary/raw":
             return payload.data
 
-        data = payload.data.decode("utf-8")
-        value = self._decoder.decode(data)
+        try:
+            data = payload.data.decode("utf-8")
+        except UnicodeDecodeError as e:
+            # The message holds a byte of the value: keep it here, at debug level.
+            logger.debug("A payload is not UTF-8: %s", e)
+            raise ValueError(f"the payload is not UTF-8 text at byte {e.start}") from None
+        # json's own messages say only what was expected and where.
+        parsed = json.loads(data)
 
-        if type_hint is not None:
-            value = self._coerce_to_type(value, type_hint)
+        try:
+            # Rebuilding the `__type__` markers (dates, enums, dataclasses)
+            # and coercing to `type_hint` both run code whose messages repeat
+            # what they were given ("invalid isoformat string: '...'", "'...'
+            # is not a valid Kind"). Error messages must not repeat the value,
+            # so the full message is only logged at debug level.
+            # ArithmeticError covers decimal.InvalidOperation.
+            value = self._decoder._decode_recursive(parsed)
+            if type_hint is not None:
+                value = self._coerce_to_type(value, type_hint)
+        except (TypeError, ValueError, KeyError, ArithmeticError) as e:
+            if type_hint is None:
+                name = "the types it names"
+            else:
+                name = getattr(type_hint, "__qualname__", None) or repr(type_hint)
+            logger.debug("A payload does not fit %s: %s", name, e)
+            raise ValueError(f"the JSON doesn't fit {name}") from None
 
         return value
 

@@ -1,10 +1,14 @@
 """Tests for the data conversion module."""
 
 import base64
+import dataclasses
+import enum
+import traceback
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -589,3 +593,67 @@ class TestConverterIntegration:
         output_payload = to_payload(workflow_output)
         result = from_payload(output_payload)
         assert result["status"] == "completed"
+
+
+# --- read failures -------------------------------------------------------
+
+SECRET = "4111-SECRET-1111"
+
+
+class _Kind(enum.Enum):
+    PLAIN = "plain"
+
+
+@dataclasses.dataclass
+class _Order:
+    card: int
+
+
+@pytest.mark.parametrize(
+    ("value", "type_hint"),
+    [
+        (SECRET, int),
+        (SECRET, _Kind),
+        ({"card": SECRET}, _Order),
+        ({SECRET: 1}, _Order),
+        ([SECRET], list[int]),
+    ],
+)
+def test_a_value_that_does_not_fit_is_not_repeated(value: Any, type_hint: Any) -> None:
+    converter = JsonDataConverter()
+    payload = converter.to_payload(value)
+    with pytest.raises(ValueError) as caught:
+        converter.from_payload(payload, type_hint)
+    shown = "".join(traceback.format_exception(caught.value))
+    assert "SECRET" not in shown
+    assert "doesn't fit" in str(caught.value)
+
+
+def test_a_payload_that_is_not_utf8_is_not_repeated() -> None:
+    payload = JsonDataConverter().to_payload("x")
+    payload = Payload(data=b'"' + SECRET.encode() + b'\xff"', metadata=payload.metadata)
+    with pytest.raises(ValueError) as caught:
+        JsonDataConverter().from_payload(payload, str)
+    assert "SECRET" not in "".join(traceback.format_exception(caught.value))
+
+
+@pytest.mark.parametrize(
+    "marked",
+    [
+        *({"__type__": kind, "value": SECRET} for kind in ("datetime", "date", "time", "decimal")),
+        {"__type__": "enum", "class": "_Kind", "value": SECRET},
+        {"__type__": "dataclass", "class": "_Order", "fields": {SECRET: 1}},
+    ],
+)
+@pytest.mark.parametrize("type_hint", [None, dict, _Order])
+def test_a_marked_value_that_does_not_fit_is_not_repeated(marked: Any, type_hint: Any) -> None:
+    import json
+
+    converter = JsonDataConverter()
+    converter.register_type(_Kind)
+    converter.register_type(_Order)
+    payload = converter.to_payload("x")
+    payload = Payload(data=json.dumps(marked).encode(), metadata=payload.metadata)
+    with pytest.raises(ValueError) as caught:
+        converter.from_payload(payload, type_hint)
+    assert "SECRET" not in "".join(traceback.format_exception(caught.value))
