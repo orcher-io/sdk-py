@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import uuid
+import warnings
 import zlib
 from collections import deque
 from collections.abc import Callable
@@ -34,6 +35,11 @@ from orcher.testing.types import (
 )
 from orcher.types import WorkflowExecution
 from orcher.workflow.child import ChildWorkflowHandle
+from orcher.workflow.child_call import (
+    ChildWorkflowCall,
+    ChildWorkflowCallOptions,
+    _child_legacy_options,
+)
 from orcher.workflow.info import WorkflowInfo
 from orcher.workflow.random import WorkflowRandom
 from orcher.workflow.time import WorkflowTime
@@ -772,7 +778,7 @@ class TestWorkflowContext:
     time; events, queries, updates and cancellation come from the
     environment's ``send_event``, ``query_workflow``, ``update_workflow`` and
     ``cancel_workflow``; and child workflows run in the same environment.
-    Nothing is journaled, so nothing is replayed and ``replaying`` is always
+    Nothing is journaled, so nothing is replayed and ``is_replaying`` is always
     False.
     """
 
@@ -833,6 +839,26 @@ class TestWorkflowContext:
         return self._workflow_type
 
     @property
+    def run_id(self) -> str:
+        """The id of this run of the workflow."""
+        return self._info.run_id
+
+    @property
+    def task_queue(self) -> str:
+        """The task queue the workflow runs on."""
+        return self._info.task_queue
+
+    @property
+    def namespace(self) -> str:
+        """The namespace the workflow runs in."""
+        return self._info.namespace
+
+    @property
+    def attempt(self) -> int:
+        """Which attempt of the workflow this run is, from 1."""
+        return self._info.attempt
+
+    @property
     def info(self) -> WorkflowInfo:
         """Get workflow execution information."""
         return self._info
@@ -849,12 +875,17 @@ class TestWorkflowContext:
 
     @property
     def replaying(self) -> bool:
-        """Always False: nothing is journaled in tests, so nothing replays."""
+        """Deprecated since 0.6.0: use :attr:`is_replaying`."""
+        warnings.warn(
+            "WorkflowContext.replaying is deprecated: use ctx.is_replaying",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return False
 
     @property
     def is_replaying(self) -> bool:
-        """Check if workflow is replaying (always False in tests)."""
+        """Always False: nothing is journaled in tests, so nothing replays."""
         return False
 
     @property
@@ -1057,43 +1088,48 @@ class TestWorkflowContext:
 
     # ── Child workflows ──────────────────────────────────────────────
 
-    async def execute_child_workflow(
+    def execute_child_workflow(
         self,
         workflow_type: Any,
         *,
-        workflow_id: str | None = None,
         args: tuple[Any, ...] = (),
-        task_queue: str | None = None,
-        retry_policy: Any = None,
-    ) -> Any:
+        **legacy: Any,
+    ) -> ChildWorkflowCall[Any]:
         """Run a child workflow in this environment and return its result.
 
         The child is the registered ``@workflow`` of that name (or the
         decorated function or class itself), run with ``args`` as the worker
-        passes them. Its tasks go through the same mocks.
+        passes them. Its tasks go through the same mocks. Options are chained
+        on the call, as in a worker.
 
         Raises:
             WorkflowError: If the child failed or was cancelled.
         """
-        handle = await self.start_child_workflow(
-            workflow_type,
-            workflow_id=workflow_id,
-            args=args,
-            task_queue=task_queue,
-            retry_policy=retry_policy,
-        )
-        return await handle.result()
 
-    async def start_child_workflow(
+        async def run(options: ChildWorkflowCallOptions) -> Any:
+            handle = await self._begin_child(workflow_type, args, options)
+            return await handle.result()
+
+        return _child_legacy_options(ChildWorkflowCall(run), legacy, "execute_child_workflow")
+
+    def start_child_workflow(
         self,
         workflow_type: Any,
         *,
-        workflow_id: str | None = None,
         args: tuple[Any, ...] = (),
-        task_queue: str | None = None,
-        retry_policy: Any = None,
-    ) -> ChildWorkflowHandle[Any]:
+        **legacy: Any,
+    ) -> ChildWorkflowCall[ChildWorkflowHandle[Any]]:
         """Start a child workflow in this environment and return its handle."""
+        return _child_legacy_options(
+            ChildWorkflowCall(lambda options: self._begin_child(workflow_type, args, options)),
+            legacy,
+            "start_child_workflow",
+        )
+
+    async def _begin_child(
+        self, workflow_type: Any, args: tuple[Any, ...], options: ChildWorkflowCallOptions
+    ) -> ChildWorkflowHandle[Any]:
+        workflow_id, task_queue = options.workflow_id, options.task_queue
         self._deliver_cancel()
         handler = _registered_workflow(workflow_type)
         child_type = _workflow_type(handler)
@@ -1152,6 +1188,16 @@ class TestWorkflowContext:
             raise WorkflowError.execution_failed(workflow_id=workflow_id, message=str(e)) from e
 
     async def cancel_child(self, workflow_id: str) -> None:
+        """Deprecated since 0.6.0: use ``await handle.cancel()``."""
+        warnings.warn(
+            "WorkflowContext.cancel_child is deprecated: use handle.cancel() on the "
+            "handle start_child_workflow gives",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        await self._cancel_child(workflow_id)
+
+    async def _cancel_child(self, workflow_id: str) -> None:
         """Request cancellation of a child workflow, as the environment's
         ``cancel_workflow`` does."""
         await self._env.cancel_workflow(workflow_id)

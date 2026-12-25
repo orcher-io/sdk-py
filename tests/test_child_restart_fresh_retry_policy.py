@@ -64,8 +64,8 @@ async def _issued(
 
     async def flow(ctx: WorkflowContext) -> None:
         if execute is not None:
-            await ctx.execute_child_workflow("ship", retry_policy=execute)
-        await ctx.start_child_workflow("ship", retry_policy=start)
+            await ctx.execute_child_workflow("ship").retry_policy(execute)
+        await ctx.start_child_workflow("ship").retry_policy(start)
         ctx.restart_fresh({"next": 1}, retry_policy=restart)
 
     workflow(name=name)(flow)
@@ -152,7 +152,7 @@ async def test_a_retry_policy_that_is_not_a_retry_policy_is_refused() -> None:
 
     async def flow(ctx: WorkflowContext) -> None:
         try:
-            await ctx.start_child_workflow("ship", retry_policy={"max_attempts": 2})  # type: ignore[arg-type]
+            await ctx.start_child_workflow("ship").retry_policy({"max_attempts": 2})
         except TypeError as exc:
             ctx_calls.append(str(exc))
 

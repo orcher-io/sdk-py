@@ -102,6 +102,7 @@ from orcher.task import (
 
 # Core types
 from orcher.types import (
+    Namespace,
     Payload,
     RetryPolicy,
     WorkflowExecution,
@@ -114,7 +115,9 @@ from orcher.worker import Worker, WorkerBuilder, WorkerConfig, WorkerState
 
 # Workflow context - import specific items from workflow module
 from orcher.workflow import (
+    ChildWorkflowCall,
     ChildWorkflowHandle,
+    OrphanPolicy,
     Saga,
     SagaBuilder,
     WorkflowContext,
@@ -161,7 +164,9 @@ __all__ = [
     "WorkflowInfo",
     "WorkflowRandom",
     "WorkflowTime",
+    "ChildWorkflowCall",
     "ChildWorkflowHandle",
+    "OrphanPolicy",
     "Saga",
     "SagaBuilder",
     # Task context
@@ -179,6 +184,7 @@ __all__ = [
     "WorkflowStatus",
     "Payload",
     "RetryPolicy",
+    "Namespace",
     "WorkflowIdReusePolicy",
     "Failure",
     # Errors

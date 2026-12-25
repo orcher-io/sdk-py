@@ -57,7 +57,7 @@ async def test_info_random_and_time_are_the_workflows() -> None:
             "version": ctx.version,
             "namespace": ctx.info.namespace,
             "run_id": ctx.execution.run_id,
-            "replaying": ctx.replaying,
+            "replaying": ctx.is_replaying,
             "number": ctx.random.random(),
             "before": before,
             "after": ctx.time.now(),
@@ -236,7 +236,7 @@ async def test_a_child_workflow_runs_in_the_environment() -> None:
     @workflow(name="parent")
     async def parent(ctx: WorkflowContext) -> list[int]:
         first = await ctx.execute_child_workflow("child-double", args=(2,))
-        handle = await ctx.start_child_workflow("child-double", workflow_id="child-b", args=(5,))
+        handle = await ctx.start_child_workflow("child-double", args=(5,)).workflow_id("child-b")
         return [first, await handle.result()]
 
     env = TestWorkflowEnvironment()
@@ -314,7 +314,7 @@ async def test_a_cancelled_child_raises_in_its_parent() -> None:
 
     @workflow(name="cancelling-parent")
     async def parent(ctx: WorkflowContext) -> str:
-        handle = await ctx.start_child_workflow("slow-child", workflow_id="slow-1")
+        handle = await ctx.start_child_workflow("slow-child").workflow_id("slow-1")
         await handle.cancel()
         try:
             await handle.result()

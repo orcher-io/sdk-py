@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
@@ -102,13 +103,19 @@ class WorkflowHandle(Generic[T]):
             follow_runs,
         )
 
-    async def result(self, timeout: float | None = None) -> T:
+    def for_run(self, run_id: str) -> WorkflowHandle[T]:
+        """A handle to one run of this workflow, rather than its latest."""
+        return WorkflowHandle(self._client, workflow_id=self.workflow_id, run_id=run_id)
+
+    async def result(self, timeout: timedelta | None = None) -> T:
         """Wait for and return the workflow result.
 
         This method blocks until the workflow completes (successfully or with error).
 
         Args:
-            timeout: Optional timeout in seconds. If None, uses the client default.
+            timeout: How long to wait at most, as a ``timedelta``. If None,
+                uses the client default. A number of seconds still works but
+                is deprecated since 0.6.0.
 
         Returns:
             The workflow result.
@@ -118,8 +125,16 @@ class WorkflowHandle(Generic[T]):
             ClientError: If there's a communication error.
         """
         wait = pb.WaitForResult(workflow=self._ref())
+        if timeout is not None and not isinstance(timeout, timedelta):
+            warnings.warn(
+                "Passing result() a number of seconds is deprecated: pass a timedelta, "
+                "e.g. result(timeout=timedelta(seconds=30))",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            timeout = timedelta(seconds=timeout)
         if timeout is not None:
-            wait.wait.CopyFrom(_protocol.duration(timedelta(seconds=timeout)))
+            wait.wait.CopyFrom(_protocol.duration(timeout))
         answer = await self._call(pb.ClientCall(wait_for_result=wait))
         result: T = _protocol.decode_json(answer.result.value)
         return result

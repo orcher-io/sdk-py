@@ -176,7 +176,7 @@ async def approval(ctx: WorkflowContext, request_id: str) -> str:
 Send the event from a client:
 
 ```python
-handle = await client.get_workflow("approval-42")
+handle = client.get_workflow_handle("approval-42")
 await handle.send_event("approved", True)
 ```
 

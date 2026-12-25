@@ -77,7 +77,7 @@ class ChildWorkflowHandle(Generic[T]):
         """
         if self._context is None:
             raise NotImplementedError("Canceling a child workflow requires execution context")
-        await self._context.cancel_child(self._workflow_id)
+        await self._context._cancel_child(self._workflow_id)
 
     def __repr__(self) -> str:
         return (

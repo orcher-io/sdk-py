@@ -31,7 +31,7 @@ class TestWorkflowContext:
         assert ctx.info == info
         assert ctx.execution.workflow_id == "test-wf"
         assert ctx.execution.run_id == "test-run"
-        assert not ctx.replaying
+        assert not ctx.is_replaying
 
     def test_context_replaying(self) -> None:
         """Test replaying flag."""
@@ -48,7 +48,7 @@ class TestWorkflowContext:
         )
 
         ctx = WorkflowContext(info, replaying=True)
-        assert ctx.replaying
+        assert ctx.is_replaying
 
     def test_deterministic_random(self) -> None:
         """Test that random is deterministic with same seed."""

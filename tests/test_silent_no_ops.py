@@ -24,7 +24,7 @@ async def test_reset_sends_a_reset_and_answers_the_new_run() -> None:
     connection = FakeConnection(
         pb.ClientAnswer(reset_to=pb.WorkflowRef(workflow_id="order-7", run_id="run-2"))
     )
-    handle = await client_on(connection).get_workflow("order-7", "run-1")
+    handle = client_on(connection).get_workflow_handle("order-7").for_run("run-1")
     assert await handle.reset(3, "bad deploy") == "run-2"
     reset = connection.calls[0].reset
     assert (reset.workflow.workflow_id, reset.workflow.run_id) == ("order-7", "run-1")
@@ -33,7 +33,7 @@ async def test_reset_sends_a_reset_and_answers_the_new_run() -> None:
 
 async def test_a_handle_without_a_run_id_targets_the_latest_run() -> None:
     connection = FakeConnection(pb.ClientAnswer(status=pb.WORKFLOW_STATUS_RUNNING))
-    handle = await client_on(connection).get_workflow("order-7")
+    handle = client_on(connection).get_workflow_handle("order-7")
     await handle.status()
     assert connection.calls[0].get_status.workflow.run_id == ""
 

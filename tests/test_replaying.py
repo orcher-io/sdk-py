@@ -1,4 +1,4 @@
-"""``ctx.replaying`` says whether the code is re-running what an earlier
+"""``ctx.is_replaying`` says whether the code is re-running what an earlier
 activation of the run already ran.
 
 It is False throughout a run's first activation, and in a later one it turns
@@ -25,13 +25,13 @@ async def step_a(ctx: TaskContext) -> str:
 
 @workflow(name="replaying-points")
 async def points(ctx: WorkflowContext) -> bool:
-    readings.append(("start", ctx.replaying))
+    readings.append(("start", ctx.is_replaying))
     await ctx.execute_task(step_a)
-    readings.append(("after task", ctx.replaying))
+    readings.append(("after task", ctx.is_replaying))
     await ctx.sleep(timedelta(seconds=60))
-    readings.append(("after timer", ctx.replaying))
+    readings.append(("after timer", ctx.is_replaying))
     await ctx.execute("closure_c", lambda: 1)
-    readings.append(("after closure", ctx.replaying))
+    readings.append(("after closure", ctx.is_replaying))
     return True
 
 
@@ -102,11 +102,11 @@ def test_unmarked_outcomes_take_the_newest_as_new() -> None:
     ctx = _context()
     ctx._note_outcome(2, False)
     ctx._note_outcome(5, False)
-    assert ctx.replaying is True
+    assert ctx.is_replaying is True
     ctx._received_at_order(2)
-    assert ctx.replaying is True
+    assert ctx.is_replaying is True
     ctx._received_at_order(5)
-    assert ctx.replaying is False
+    assert ctx.is_replaying is False
 
 
 def test_marked_outcomes_replay_until_the_first_new_one() -> None:
@@ -115,10 +115,10 @@ def test_marked_outcomes_replay_until_the_first_new_one() -> None:
     ctx._note_outcome(3, False)
     ctx._note_outcome(4, False)
     ctx._received_at_order(1)
-    assert ctx.replaying is True
+    assert ctx.is_replaying is True
     # Two outcomes new together: new from the first of them.
     ctx._received_at_order(3)
-    assert ctx.replaying is False
+    assert ctx.is_replaying is False
 
 
 def test_an_activation_with_nothing_new_replays_throughout() -> None:
@@ -127,8 +127,8 @@ def test_an_activation_with_nothing_new_replays_throughout() -> None:
     ctx._note_outcome(1, True)
     ctx._note_outcome(2, True)
     ctx._received_at_order(2)
-    assert ctx.replaying is True
+    assert ctx.is_replaying is True
 
 
 def test_a_context_built_by_hand_says_itself() -> None:
-    assert _context().replaying is False
+    assert _context().is_replaying is False
