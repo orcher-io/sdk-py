@@ -3,18 +3,25 @@
 from __future__ import annotations
 
 import uuid
+import warnings
 from datetime import timedelta
 from typing import Any
 
 from orcher._internal.arguments import pack_arguments
 from orcher._proto import client_pb2 as pb
-from orcher.actor.client import ActorInvocationClient
+from orcher.actor.client import NO_INPUT, ActorInvocationClient
 from orcher.client import _protocol
 from orcher.client.config import ClientConfig
 from orcher.client.workflow_handle import WorkflowHandle
 from orcher.encryption import native_payload_seal
 from orcher.errors import ClientError, WorkflowError
-from orcher.types import RetryPolicy, WorkflowIdReusePolicy, WorkflowListPage, WorkflowStatus
+from orcher.types import (
+    Namespace,
+    RetryPolicy,
+    WorkflowIdReusePolicy,
+    WorkflowListPage,
+    WorkflowStatus,
+)
 
 __all__ = [
     "Client",
@@ -205,7 +212,62 @@ class Client:
         answer = await self._call(pb.ClientCall(read_stream=read), workflow_id=workflow_id)
         return answer.stream_chunks
 
+    async def invoke_actor(
+        self,
+        actor: str | type[Any],
+        key: str,
+        operation: str,
+        input_data: Any = NO_INPUT,
+        *,
+        timeout: timedelta | None = None,
+    ) -> Any:
+        """Invoke an operation of one actor instance and wait for its result,
+        as ``client.actor(actor, key).invoke(operation, input_data)`` does.
+
+        Args:
+            actor: The actor type: its registered name, or the class
+                decorated with ``@actor``.
+            key: Which instance of the actor.
+            operation: The operation to run.
+            input_data: The operation's argument, JSON-serialized; left out,
+                the operation is called with no argument.
+            timeout: How long to wait for the result (default: 30 seconds).
+
+        Returns:
+            The operation's result, JSON-deserialized.
+
+        Example:
+            >>> total = await client.invoke_actor(Cart, "user-1", "add", {"sku": "a"})
+        """
+        return await self.actor(actor, key).invoke(operation, input_data, timeout=timeout)
+
     async def invoke_actor_operation(
+        self,
+        *,
+        actor_name: str,
+        key: str,
+        operation: str,
+        payload: bytes,
+        timeout_ms: int | None = None,
+    ) -> bytes:
+        """Deprecated since 0.6.0: use :meth:`invoke_actor`, which encodes the
+        input and decodes the result, or ``client.actor(..).invoke(..)``.
+        """
+        warnings.warn(
+            "Client.invoke_actor_operation is deprecated: use client.invoke_actor(actor, key, "
+            "operation, input) or client.actor(actor, key).invoke(operation, input)",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return await self._invoke_actor_bytes(
+            actor_name=actor_name,
+            key=key,
+            operation=operation,
+            payload=payload,
+            timeout_ms=timeout_ms,
+        )
+
+    async def _invoke_actor_bytes(
         self,
         *,
         actor_name: str,
@@ -253,6 +315,73 @@ class Client:
         except (ClientError, WorkflowError) as e:
             raise RuntimeError(f"Actor operation failed: {e}") from e
         return bytes(answer.value)
+
+    # ── Namespaces ───────────────────────────────────────────────────
+
+    async def create_namespace(
+        self,
+        name: str,
+        retention_days: int,
+        *,
+        description: str = "",
+        owner_email: str = "",
+    ) -> Namespace:
+        """Create a namespace. A namespace must exist before workflows can be
+        started in it.
+
+        Args:
+            name: The namespace's name.
+            retention_days: How many days a finished workflow's history is kept.
+            description: What the namespace is for.
+            owner_email: Who owns it.
+        """
+        create = pb.CreateNamespace(
+            name=name,
+            retention_period_days=retention_days,
+            description=description,
+            owner_email=owner_email,
+        )
+        answer = await self._call(pb.ClientCall(create_namespace=create))
+        return _protocol.namespace(answer.namespace)
+
+    async def get_namespace(self, name: str) -> Namespace:
+        """Fetch a namespace by its name."""
+        answer = await self._call(pb.ClientCall(get_namespace=pb.GetNamespace(name=name)))
+        return _protocol.namespace(answer.namespace)
+
+    async def list_namespaces(self, *, page_size: int = 100, offset: int = 0) -> list[Namespace]:
+        """List namespaces: at most ``page_size`` of them, from ``offset``."""
+        listing = pb.ListNamespaces(page_size=page_size, page_offset=offset)
+        answer = await self._call(pb.ClientCall(list_namespaces=listing))
+        return [_protocol.namespace(n) for n in answer.namespaces.namespaces]
+
+    async def update_namespace(
+        self,
+        name: str,
+        *,
+        description: str | None = None,
+        owner_email: str | None = None,
+        retention_days: int | None = None,
+    ) -> Namespace:
+        """Change a namespace. What is left out stays as it is."""
+        if retention_days is not None and retention_days <= 0:
+            raise ValueError("retention_days must be positive")
+        update = pb.UpdateNamespace(
+            name=name,
+            description=description or "",
+            owner_email=owner_email or "",
+            retention_period_days=retention_days or 0,
+        )
+        answer = await self._call(pb.ClientCall(update_namespace=update))
+        return _protocol.namespace(answer.namespace)
+
+    async def deprecate_namespace(self, name: str) -> None:
+        """Deprecate a namespace, so no new workflows can be started in it."""
+        await self._call(pb.ClientCall(deprecate_namespace=pb.DeprecateNamespace(name=name)))
+
+    async def delete_namespace(self, name: str) -> None:
+        """Delete a namespace (the engine keeps it, marked deleted)."""
+        await self._call(pb.ClientCall(delete_namespace=pb.DeleteNamespace(name=name)))
 
     async def close(self) -> None:
         """Close the client connection.
@@ -378,12 +507,27 @@ class Client:
         started = answer.started.workflow
         return WorkflowHandle(self, workflow_id=started.workflow_id, run_id=started.run_id)
 
+    def get_workflow_handle(self, workflow_id: str) -> WorkflowHandle[Any]:
+        """A handle to a workflow by its id, for its latest run. Nothing is
+        sent until the handle is used. ``.for_run(run_id)`` gives a handle to
+        one run of it.
+
+        Example:
+            >>> handle = client.get_workflow_handle("order-123")
+            >>> first = client.get_workflow_handle("order-123").for_run(run_id)
+        """
+        self._ensure_connected()
+        return WorkflowHandle(self, workflow_id=workflow_id)
+
     async def get_workflow(
         self,
         workflow_id: str,
         run_id: str | None = None,
     ) -> WorkflowHandle[Any]:
-        """Get a handle to an existing workflow.
+        """Deprecated since 0.6.0: use ``get_workflow_handle(workflow_id)``,
+        and ``.for_run(run_id)`` on it for one run, as every SDK does.
+
+        Get a handle to an existing workflow.
 
         Args:
             workflow_id: ID of the workflow.
@@ -396,6 +540,12 @@ class Client:
             WorkflowError: If the workflow is not found.
             ClientError: If there's a communication error.
         """
+        warnings.warn(
+            "Client.get_workflow is deprecated: use client.get_workflow_handle(workflow_id), "
+            "and .for_run(run_id) on it for one run",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self._ensure_connected()
         return WorkflowHandle(self, workflow_id=workflow_id, run_id=run_id or "")
 

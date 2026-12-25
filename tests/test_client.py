@@ -215,7 +215,7 @@ class TestClient:
 
         config = ClientConfig(server_url="http://localhost:50051")
         async with Client(config) as client:
-            handle = await client.get_workflow("existing-workflow")
+            handle = client.get_workflow_handle("existing-workflow")
             assert handle.workflow_id == "existing-workflow"
 
     @pytest.mark.asyncio
@@ -225,10 +225,7 @@ class TestClient:
 
         config = ClientConfig(server_url="http://localhost:50051")
         async with Client(config) as client:
-            handle = await client.get_workflow(
-                "existing-workflow",
-                run_id="specific-run",
-            )
+            handle = client.get_workflow_handle("existing-workflow").for_run("specific-run")
             assert handle.workflow_id == "existing-workflow"
             assert handle.run_id == "specific-run"
 

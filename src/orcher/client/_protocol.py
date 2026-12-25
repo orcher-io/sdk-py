@@ -20,6 +20,7 @@ from orcher._proto import client_pb2 as pb
 from orcher.errors.client import ClientError
 from orcher.errors.workflow import WorkflowError
 from orcher.types import (
+    Namespace,
     ParentExecutionInfo,
     RetryPolicy,
     WorkflowExecution,
@@ -224,4 +225,17 @@ def description(d: pb.WorkflowDescription) -> WorkflowExecutionDescription:
         pending_timers=d.pending_timers,
         pending_events=d.pending_events,
         execution_config=config,
+    )
+
+
+def namespace(message: Any) -> Namespace:
+    """A namespace from its protocol message."""
+    return Namespace(
+        name=message.name,
+        status=message.status,
+        description=message.description,
+        owner_email=message.owner_email,
+        retention_days=message.retention_period_days,
+        created_at=_time(message, "created_at"),
+        updated_at=_time(message, "updated_at"),
     )

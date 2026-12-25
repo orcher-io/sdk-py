@@ -119,7 +119,7 @@ def test_each_refusal_is_the_documented_error(code: int, expected: type[Exceptio
 def test_a_result_is_decoded_and_its_wait_sent() -> None:
     connection = FakeConnection(pb.ClientAnswer(result=pb.WorkflowResult(value=b'{"ok":true}')))
     handle = WorkflowHandle(client_on(connection), workflow_id="wf-1", run_id="run-1")
-    assert run(handle.result(timeout=2.5)) == {"ok": True}
+    assert run(handle.result(timeout=timedelta(seconds=2.5))) == {"ok": True}
     wait = connection.calls[0].wait_for_result
     assert (wait.workflow.workflow_id, wait.workflow.run_id) == ("wf-1", "run-1")
     assert wait.wait.ToTimedelta() == timedelta(seconds=2.5)
@@ -221,7 +221,7 @@ def test_a_reset_answers_the_new_run() -> None:
 def test_an_actor_invocation_waits_thirty_seconds_unless_told() -> None:
     connection = FakeConnection(pb.ClientAnswer(value=b"7"))
     result = run(
-        client_on(connection).invoke_actor_operation(
+        client_on(connection)._invoke_actor_bytes(
             actor_name="Cart", key="k", operation="total", payload=b"{}"
         )
     )
@@ -233,7 +233,7 @@ def test_a_failed_actor_invocation_raises() -> None:
     connection = FakeConnection(refused(pb.ERROR_CODE_WORKFLOW_EXECUTION_FAILED))
     with pytest.raises(RuntimeError):
         run(
-            client_on(connection).invoke_actor_operation(
+            client_on(connection)._invoke_actor_bytes(
                 actor_name="Cart", key="k", operation="total", payload=b"{}"
             )
         )

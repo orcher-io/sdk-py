@@ -102,6 +102,7 @@ from orcher.task import (
 
 # Core types
 from orcher.types import (
+    Namespace,
     Payload,
     RetryPolicy,
     WorkflowExecution,
@@ -183,6 +184,7 @@ __all__ = [
     "WorkflowStatus",
     "Payload",
     "RetryPolicy",
+    "Namespace",
     "WorkflowIdReusePolicy",
     "Failure",
     # Errors

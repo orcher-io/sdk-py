@@ -18,6 +18,7 @@ __all__ = [
     "WorkflowExecutionDescription",
     "WorkflowExecutionInfo",
     "WorkflowListPage",
+    "Namespace",
     "WorkflowIdReusePolicy",
 ]
 
@@ -288,3 +289,28 @@ class WorkflowListPage:
     def has_more(self) -> bool:
         """Check if there are more pages available."""
         return len(self.next_page_token) > 0
+
+
+@dataclass(frozen=True)
+class Namespace:
+    """A namespace, as ``Client.create_namespace``, ``get_namespace`` and
+    ``list_namespaces`` give it.
+
+    Attributes:
+        name: The namespace's name.
+        status: Its state, as the engine reports it (whether it is
+            deprecated, for one).
+        description: What the namespace is for.
+        owner_email: Who owns it.
+        retention_days: How many days a finished workflow's history is kept.
+        created_at: When it was created, if the engine says.
+        updated_at: When it last changed, if the engine says.
+    """
+
+    name: str
+    status: str
+    description: str = ""
+    owner_email: str = ""
+    retention_days: int = 0
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
