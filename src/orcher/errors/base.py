@@ -29,8 +29,10 @@ class OrcherError(Exception):
         severity: ErrorSeverity = ErrorSeverity.ERROR,
         cause: Exception | None = None,
         details: dict[str, Any] | None = None,
+        retryable: bool | None = None,
     ) -> None:
         self.code = code
+        self._retryable = retryable
         self.message = message
         self.severity = severity
         self.cause = cause
@@ -44,15 +46,26 @@ class OrcherError(Exception):
     def is_retryable(self) -> bool:
         """Whether this error may succeed if retried.
 
-        Cancellation, termination, non-determinism, authorization, and
-        configuration errors are never retryable; all other codes are.
+        A client call's error says so as sdk-core decided, the same as in the
+        Go and Java SDKs. Otherwise cancellation, termination, non-determinism,
+        authentication and configuration errors, a missing or taken workflow
+        id and a run that ended without a result are never retryable; all
+        other codes are.
         """
+        if self._retryable is not None:
+            return self._retryable
         non_retryable = {
             ErrorCode.WORKFLOW_NON_DETERMINISTIC,
-            ErrorCode.WORKFLOW_CANCELLED,
+            ErrorCode.WORKFLOW_CANCELED,
             ErrorCode.WORKFLOW_TERMINATED,
+            ErrorCode.WORKFLOW_NOT_FOUND,
+            ErrorCode.WORKFLOW_ALREADY_EXISTS,
+            ErrorCode.WORKFLOW_EXECUTION_FAILED,
+            ErrorCode.WORKFLOW_TIMEOUT,
+            ErrorCode.PERMISSION_DENIED,
+            ErrorCode.INVALID_ARGUMENT,
             ErrorCode.TASK_CANCELLED,
-            ErrorCode.CLIENT_UNAUTHORIZED,
+            ErrorCode.UNAUTHENTICATED,
             ErrorCode.CONFIGURATION_INVALID,
         }
         return self.code not in non_retryable

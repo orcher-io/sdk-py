@@ -18,6 +18,7 @@ from google.protobuf import duration_pb2, timestamp_pb2
 
 from orcher._proto import client_pb2 as pb
 from orcher.errors.client import ClientError
+from orcher.errors.codes import ErrorCode
 from orcher.errors.workflow import WorkflowError
 from orcher.types import (
     Namespace,
@@ -89,13 +90,33 @@ def _error(error: pb.ClientError, workflow_id: str) -> Exception:
         return WorkflowError.cancelled(workflow_id)
     if code == pb.ERROR_CODE_WORKFLOW_TERMINATED:
         return WorkflowError.terminated(workflow_id, message)
-    if code in (pb.ERROR_CODE_WORKFLOW_EXECUTION_FAILED, pb.ERROR_CODE_WORKFLOW_TIMEOUT):
+    if code == pb.ERROR_CODE_WORKFLOW_EXECUTION_FAILED:
         return WorkflowError.execution_failed(workflow_id, message)
-    if code == pb.ERROR_CODE_CONNECTION_FAILED:
-        return ClientError.connection_failed("unknown", message)
-    if code == pb.ERROR_CODE_TIMEOUT:
-        return ClientError.timeout(message)
-    return ClientError.invalid_request(message)
+    if code == pb.ERROR_CODE_WORKFLOW_TIMEOUT:
+        return WorkflowError.timed_out(workflow_id, message)
+    # Every other call keeps sdk-core's code and retry hint, as in Go and Java.
+    return ClientError(
+        _CLIENT_CODES.get(code, ErrorCode.UNKNOWN), message, retryable=error.retryable
+    )
+
+
+_CLIENT_CODES = {
+    pb.ERROR_CODE_TIMEOUT: ErrorCode.TIMEOUT,
+    pb.ERROR_CODE_CONNECTION_FAILED: ErrorCode.CONNECTION_FAILED,
+    pb.ERROR_CODE_UNAUTHENTICATED: ErrorCode.UNAUTHENTICATED,
+    pb.ERROR_CODE_PERMISSION_DENIED: ErrorCode.PERMISSION_DENIED,
+    pb.ERROR_CODE_INVALID_ARGUMENT: ErrorCode.INVALID_ARGUMENT,
+    pb.ERROR_CODE_NOT_FOUND: ErrorCode.NOT_FOUND,
+    pb.ERROR_CODE_ALREADY_EXISTS: ErrorCode.ALREADY_EXISTS,
+    pb.ERROR_CODE_UNAVAILABLE: ErrorCode.UNAVAILABLE,
+    pb.ERROR_CODE_RESOURCE_EXHAUSTED: ErrorCode.RESOURCE_EXHAUSTED,
+    pb.ERROR_CODE_FAILED_PRECONDITION: ErrorCode.FAILED_PRECONDITION,
+    pb.ERROR_CODE_ABORTED: ErrorCode.ABORTED,
+    pb.ERROR_CODE_OUT_OF_RANGE: ErrorCode.OUT_OF_RANGE,
+    pb.ERROR_CODE_UNIMPLEMENTED: ErrorCode.UNIMPLEMENTED,
+    pb.ERROR_CODE_DATA_LOSS: ErrorCode.DATA_LOSS,
+    pb.ERROR_CODE_INTERNAL: ErrorCode.INTERNAL,
+}
 
 
 # ---- Reading answers ----

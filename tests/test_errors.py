@@ -74,7 +74,7 @@ class TestOrcherError:
         """Test creating an error with a cause."""
         cause = ValueError("Original error")
         error = OrcherError(
-            ErrorCode.INTERNAL_ERROR,
+            ErrorCode.INTERNAL,
             "Wrapper error",
             cause=cause,
         )
@@ -97,7 +97,7 @@ class TestOrcherError:
         assert retryable.is_retryable is True
 
         # Non-retryable errors
-        non_retryable = OrcherError(ErrorCode.WORKFLOW_CANCELLED, "Cancelled")
+        non_retryable = OrcherError(ErrorCode.WORKFLOW_CANCELED, "Cancelled")
         assert non_retryable.is_retryable is False
 
     def test_error_repr(self) -> None:
@@ -182,13 +182,13 @@ class TestClientError:
             "localhost:50051",
             "Connection refused",
         )
-        assert error.code == ErrorCode.CLIENT_CONNECTION_FAILED
+        assert error.code == ErrorCode.CONNECTION_FAILED
         assert "localhost:50051" in error.message
 
     def test_unauthorized(self) -> None:
         """Test creating an unauthorized error."""
         error = ClientError.unauthorized("Invalid token")
-        assert error.code == ErrorCode.CLIENT_UNAUTHORIZED
+        assert error.code == ErrorCode.UNAUTHENTICATED
         assert error.is_retryable is False
 
 

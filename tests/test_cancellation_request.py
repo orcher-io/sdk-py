@@ -52,7 +52,7 @@ def asked_to_cancel() -> WorkflowContext:
 
 
 def is_cancellation(error: BaseException) -> bool:
-    return isinstance(error, WorkflowError) and error.code == ErrorCode.WORKFLOW_CANCELLED
+    return isinstance(error, WorkflowError) and error.code == ErrorCode.WORKFLOW_CANCELED
 
 
 async def test_a_result_from_before_the_request_is_received() -> None:

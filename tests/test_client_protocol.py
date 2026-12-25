@@ -19,6 +19,7 @@ import pytest
 from orcher._proto import client_pb2 as pb
 from orcher.client.workflow_handle import WorkflowHandle
 from orcher.errors.client import ClientError
+from orcher.errors.codes import ErrorCode
 from orcher.errors.workflow import WorkflowError
 from orcher.types import RetryPolicy, WorkflowIdReusePolicy, WorkflowStatus
 from tests._fake_connection import FakeConnection, client_on, started
@@ -111,6 +112,42 @@ def test_each_refusal_is_the_documented_error(code: int, expected: type[Exceptio
     handle = WorkflowHandle(client_on(FakeConnection(refused(code))), workflow_id="wf-1")
     with pytest.raises(expected):
         run(handle.result())
+
+
+@pytest.mark.parametrize(
+    "code,name,retryable",
+    [
+        (pb.ERROR_CODE_WORKFLOW_NOT_FOUND, "WORKFLOW_NOT_FOUND", False),
+        (pb.ERROR_CODE_WORKFLOW_EXECUTION_FAILED, "WORKFLOW_EXECUTION_FAILED", False),
+        (pb.ERROR_CODE_WORKFLOW_CANCELED, "WORKFLOW_CANCELED", False),
+        (pb.ERROR_CODE_WORKFLOW_TERMINATED, "WORKFLOW_TERMINATED", False),
+        (pb.ERROR_CODE_WORKFLOW_TIMEOUT, "WORKFLOW_TIMEOUT", False),
+        (pb.ERROR_CODE_UNAUTHENTICATED, "UNAUTHENTICATED", False),
+        (pb.ERROR_CODE_PERMISSION_DENIED, "PERMISSION_DENIED", False),
+        (pb.ERROR_CODE_INVALID_ARGUMENT, "INVALID_ARGUMENT", False),
+        (pb.ERROR_CODE_UNAVAILABLE, "UNAVAILABLE", True),
+        (pb.ERROR_CODE_CONNECTION_FAILED, "CONNECTION_FAILED", True),
+    ],
+)
+def test_a_refusal_has_the_cores_code_and_retry_hint(code: int, name: str, retryable: bool) -> None:
+    """The code is named as in Go and Java; retrying is as sdk-core says."""
+    refusal = refused(code)
+    refusal.error.retryable = retryable
+    handle = WorkflowHandle(client_on(FakeConnection(refusal)), workflow_id="wf-1")
+    with pytest.raises((WorkflowError, ClientError)) as caught:
+        run(handle.result())
+    assert caught.value.code.name == name
+    assert caught.value.is_retryable is retryable
+
+
+def test_the_old_code_names_are_deprecated_aliases() -> None:
+    with pytest.deprecated_call():
+        assert ErrorCode.WORKFLOW_CANCELLED is ErrorCode.WORKFLOW_CANCELED
+    with pytest.deprecated_call():
+        assert ErrorCode.CLIENT_UNAUTHORIZED is ErrorCode.UNAUTHENTICATED
+    with pytest.deprecated_call():
+        assert ErrorCode["CLIENT_INVALID_REQUEST"] is ErrorCode.INVALID_ARGUMENT
+    assert [code.name for code in ErrorCode].count("WORKFLOW_CANCELED") == 1
 
 
 # ---- A handle's calls ----

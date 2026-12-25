@@ -1414,7 +1414,7 @@ class Worker:
                 )
             told_and_not_caught = (
                 ctx.is_cancel_requested()
-                and getattr(e, "code", None) == ErrorCode.WORKFLOW_CANCELLED
+                and getattr(e, "code", None) == ErrorCode.WORKFLOW_CANCELED
             )
             if told_and_not_caught:
                 # The cancellation the workflow was told of, not caught: it ends
