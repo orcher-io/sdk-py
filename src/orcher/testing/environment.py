@@ -231,7 +231,7 @@ class TestWorkflowEnvironment:
             return result
 
         except Exception as e:
-            cancelled = isinstance(e, WorkflowError) and e.code == ErrorCode.WORKFLOW_CANCELLED
+            cancelled = isinstance(e, WorkflowError) and e.code == ErrorCode.WORKFLOW_CANCELED
             trace.status = ExecutionStatus.CANCELLED if cancelled else ExecutionStatus.FAILED
             trace.error = e
             trace.end_time = self._time_controller.now()
@@ -343,7 +343,7 @@ class TestWorkflowEnvironment:
         does.
 
         The workflow learns of it at its next wait, or the one it is in, which
-        raises ``WorkflowError`` with code ``WORKFLOW_CANCELLED``. What it runs
+        raises ``WorkflowError`` with code ``WORKFLOW_CANCELED``. What it runs
         after that is its cleanup, and ``ctx.is_cancel_requested()`` is then
         True. Cancelling a workflow that has ended does nothing.
         """
@@ -1158,7 +1158,7 @@ class TestWorkflowContext:
             elif done.exception() is not None:
                 error = done.exception()
                 cancelled = (
-                    isinstance(error, WorkflowError) and error.code == ErrorCode.WORKFLOW_CANCELLED
+                    isinstance(error, WorkflowError) and error.code == ErrorCode.WORKFLOW_CANCELED
                 )
                 record.status = ExecutionStatus.CANCELLED if cancelled else ExecutionStatus.FAILED
             else:
@@ -1178,7 +1178,7 @@ class TestWorkflowContext:
         try:
             return await self._block(running, abandon=False)
         except WorkflowError as e:
-            if e.code == ErrorCode.WORKFLOW_CANCELLED and e.workflow_id == workflow_id:
+            if e.code == ErrorCode.WORKFLOW_CANCELED and e.workflow_id == workflow_id:
                 raise
             if e.workflow_id == self._workflow_id:
                 # This workflow's own cancellation, delivered at the wait.
@@ -1234,7 +1234,7 @@ class TestWorkflowContext:
 
     def is_cancel_requested(self) -> bool:
         """Whether the workflow has been told it is being cancelled: True from
-        the wait that raised ``WORKFLOW_CANCELLED`` onwards."""
+        the wait that raised ``WORKFLOW_CANCELED`` onwards."""
         return self._cancel_delivered
 
     def _request_cancel(self) -> None:

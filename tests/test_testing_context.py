@@ -287,7 +287,7 @@ async def test_cancellation_is_raised_at_the_wait_and_cleanup_runs() -> None:
         try:
             await ctx.wait_for_event("never")
         except WorkflowError as e:
-            assert e.code == ErrorCode.WORKFLOW_CANCELLED
+            assert e.code == ErrorCode.WORKFLOW_CANCELED
             assert ctx.is_cancel_requested()
             # Cleanup runs normally after the cancellation.
             await ctx.execute_task("release")
@@ -301,7 +301,7 @@ async def test_cancellation_is_raised_at_the_wait_and_cleanup_runs() -> None:
 
     with pytest.raises(WorkflowError) as raised:
         await running
-    assert raised.value.code == ErrorCode.WORKFLOW_CANCELLED
+    assert raised.value.code == ErrorCode.WORKFLOW_CANCELED
     env.assert_task_called("release", times=1)
     trace = env.get_execution_trace("cancel-1")
     assert trace is not None and trace.status == ExecutionStatus.CANCELLED
@@ -322,7 +322,7 @@ async def test_a_cancelled_child_raises_in_its_parent() -> None:
             return e.code.name
         return "no error"
 
-    assert await TestWorkflowEnvironment().execute_workflow(parent) == "WORKFLOW_CANCELLED"
+    assert await TestWorkflowEnvironment().execute_workflow(parent) == "WORKFLOW_CANCELED"
 
 
 # ---- Restart fresh ----

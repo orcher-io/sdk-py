@@ -79,7 +79,7 @@ class WorkflowError(OrcherError):
     def cancelled(cls, workflow_id: str) -> "WorkflowError":
         """Create a workflow cancelled error."""
         return cls(
-            ErrorCode.WORKFLOW_CANCELLED,
+            ErrorCode.WORKFLOW_CANCELED,
             f"Workflow was cancelled: {workflow_id}",
             workflow_id=workflow_id,
         )
@@ -93,6 +93,15 @@ class WorkflowError(OrcherError):
         return cls(
             ErrorCode.WORKFLOW_TERMINATED,
             msg,
+            workflow_id=workflow_id,
+        )
+
+    @classmethod
+    def timed_out(cls, workflow_id: str, message: str) -> "WorkflowError":
+        """Create an error for a run that hit its execution or run timeout."""
+        return cls(
+            ErrorCode.WORKFLOW_TIMEOUT,
+            message,
             workflow_id=workflow_id,
         )
 

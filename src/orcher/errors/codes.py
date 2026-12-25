@@ -1,6 +1,8 @@
 """Error codes and severity levels for SDK errors."""
 
-from enum import Enum, StrEnum
+import warnings
+from enum import Enum, EnumMeta, StrEnum
+from typing import Any
 
 __all__ = [
     "ErrorCode",
@@ -9,8 +11,51 @@ __all__ = [
 ]
 
 
-class ErrorCode(Enum):
-    """Numeric error codes, grouped by category in blocks of 1000."""
+# Old names of ErrorCode members, kept as aliases, and what to use instead.
+_DEPRECATED_CODES = {
+    "WORKFLOW_CANCELLED": "WORKFLOW_CANCELED",
+    "CLIENT_CONNECTION_FAILED": "CONNECTION_FAILED",
+    "CLIENT_UNAUTHORIZED": "UNAUTHENTICATED",
+    "CLIENT_REQUEST_TIMEOUT": "TIMEOUT",
+    "CLIENT_INVALID_REQUEST": "INVALID_ARGUMENT",
+    "INTERNAL_ERROR": "INTERNAL",
+}
+
+
+class _ErrorCodeType(EnumMeta):
+    """Warns when code names a member by one of its deprecated names."""
+
+    def __getattribute__(cls, name: str) -> Any:
+        instead = _DEPRECATED_CODES.get(name)
+        if instead is not None:
+            warnings.warn(
+                f"ErrorCode.{name} is deprecated since 0.7.0; use ErrorCode.{instead}",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        return super().__getattribute__(name)
+
+    def __getitem__(cls, name: str) -> Any:
+        instead = _DEPRECATED_CODES.get(name)
+        if instead is not None:
+            warnings.warn(
+                f"ErrorCode.{name} is deprecated since 0.7.0; use ErrorCode.{instead}",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        return super().__getitem__(name)
+
+
+class ErrorCode(Enum, metaclass=_ErrorCodeType):
+    """Numeric error codes, grouped by category in blocks of 1000.
+
+    A client call's code comes from sdk-core and is named as in the Go and
+    Java SDKs. The older names (``WORKFLOW_CANCELLED``,
+    ``CLIENT_CONNECTION_FAILED``, ``CLIENT_UNAUTHORIZED``,
+    ``CLIENT_REQUEST_TIMEOUT``, ``CLIENT_INVALID_REQUEST`` and
+    ``INTERNAL_ERROR``) are deprecated aliases of the same members, so
+    comparing with them still works.
+    """
 
     # Workflow errors (1xxx)
     WORKFLOW_EXECUTION_FAILED = 1001
@@ -19,7 +64,8 @@ class ErrorCode(Enum):
     WORKFLOW_REPLAY_ERROR = 1004
     WORKFLOW_NOT_FOUND = 1005
     WORKFLOW_ALREADY_EXISTS = 1006
-    WORKFLOW_CANCELLED = 1007
+    WORKFLOW_CANCELED = 1007
+    WORKFLOW_CANCELLED = 1007  # Deprecated since 0.7.0: use WORKFLOW_CANCELED.
     WORKFLOW_TERMINATED = 1008
     WORKFLOW_QUERY_FAILED = 1009
     WORKFLOW_EVENT_FAILED = 1010
@@ -35,7 +81,24 @@ class ErrorCode(Enum):
     TASK_INVALID_INPUT = 2007
     TASK_SCHEDULE_FAILED = 2008
 
-    # Client errors (3xxx)
+    # Client errors (3xxx), as sdk-core names them
+    CONNECTION_FAILED = 3001
+    UNAUTHENTICATED = 3002
+    TIMEOUT = 3003
+    INVALID_ARGUMENT = 3004
+    PERMISSION_DENIED = 3005
+    NOT_FOUND = 3006
+    ALREADY_EXISTS = 3007
+    UNAVAILABLE = 3008
+    RESOURCE_EXHAUSTED = 3009
+    FAILED_PRECONDITION = 3010
+    ABORTED = 3011
+    OUT_OF_RANGE = 3012
+    UNIMPLEMENTED = 3013
+    DATA_LOSS = 3014
+    UNKNOWN = 3015
+
+    # Deprecated since 0.7.0: the names above.
     CLIENT_CONNECTION_FAILED = 3001
     CLIENT_UNAUTHORIZED = 3002
     CLIENT_REQUEST_TIMEOUT = 3003
@@ -50,7 +113,8 @@ class ErrorCode(Enum):
     CONFIGURATION_INVALID = 5001
 
     # Internal errors (9xxx)
-    INTERNAL_ERROR = 9001
+    INTERNAL = 9001
+    INTERNAL_ERROR = 9001  # Deprecated since 0.7.0: use INTERNAL.
     SERIALIZATION_ERROR = 9002
     DESERIALIZATION_ERROR = 9003
 

@@ -15,6 +15,39 @@ what to use in place of anything deprecated.
 To find what your code still uses, run its tests with
 `python -W error::DeprecationWarning`.
 
+## 0.7.0
+
+Client errors now carry the same codes as the Go and Java SDKs, taken from
+sdk-core, and `is_retryable` says what sdk-core says.
+
+| Deprecated | Use instead |
+|---|---|
+| `ErrorCode.WORKFLOW_CANCELLED` | `ErrorCode.WORKFLOW_CANCELED` |
+| `ErrorCode.CLIENT_CONNECTION_FAILED` | `ErrorCode.CONNECTION_FAILED` |
+| `ErrorCode.CLIENT_UNAUTHORIZED` | `ErrorCode.UNAUTHENTICATED` |
+| `ErrorCode.CLIENT_REQUEST_TIMEOUT` | `ErrorCode.TIMEOUT` |
+| `ErrorCode.CLIENT_INVALID_REQUEST` | `ErrorCode.INVALID_ARGUMENT` |
+| `ErrorCode.INTERNAL_ERROR` | `ErrorCode.INTERNAL` |
+
+Each old name is the same member as the new one, so comparisons with it still
+work. A member's `.name` is now the new name.
+
+What changes:
+
+- A run that timed out raises `WorkflowError` with `WORKFLOW_TIMEOUT`, not
+  `WORKFLOW_EXECUTION_FAILED`.
+- A refused API key is `UNAUTHENTICATED`, a missing scope `PERMISSION_DENIED`,
+  an unavailable engine `UNAVAILABLE`, and so on. Before, these were all
+  `CLIENT_INVALID_REQUEST`. The new codes are `PERMISSION_DENIED`, `NOT_FOUND`,
+  `ALREADY_EXISTS`, `UNAVAILABLE`, `RESOURCE_EXHAUSTED`, `FAILED_PRECONDITION`,
+  `ABORTED`, `OUT_OF_RANGE`, `UNIMPLEMENTED`, `DATA_LOSS` and `UNKNOWN`.
+- `start_workflow(..., task_queue="")` sends the empty name, which the engine
+  refuses with `INVALID_ARGUMENT`, as it does for the other SDKs. It used to
+  start the run on the `default` queue. Leave `task_queue` out for that.
+- `is_retryable` is false for a missing workflow, a taken id, a run that
+  failed, was cancelled, was terminated or timed out, a refused key and a
+  missing scope. It is true for an unreachable or unavailable engine.
+
 ## 0.6.0
 
 The Python SDK now uses the names the other Orcher SDKs use. Each old name

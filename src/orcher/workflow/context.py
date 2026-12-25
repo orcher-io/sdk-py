@@ -1876,7 +1876,7 @@ class WorkflowContext:
         """Whether the workflow has been told it is being cancelled.
 
         True from the wait at which the code learned of the request onwards:
-        that wait raised ``WorkflowError`` with code ``WORKFLOW_CANCELLED``, and
+        that wait raised ``WorkflowError`` with code ``WORKFLOW_CANCELED``, and
         everything after it is the workflow's cleanup, which runs normally. A
         long loop that does not wait can check this to stop early. Read from the
         journal, so it answers the same at the same point on every replay.
