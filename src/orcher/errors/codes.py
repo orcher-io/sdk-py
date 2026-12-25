@@ -29,7 +29,7 @@ class _ErrorCodeType(EnumMeta):
         instead = _DEPRECATED_CODES.get(name)
         if instead is not None:
             warnings.warn(
-                f"ErrorCode.{name} is deprecated since 0.7.0; use ErrorCode.{instead}",
+                f"ErrorCode.{name} is deprecated since 0.6.0; use ErrorCode.{instead}",
                 DeprecationWarning,
                 stacklevel=2,
             )
@@ -39,7 +39,7 @@ class _ErrorCodeType(EnumMeta):
         instead = _DEPRECATED_CODES.get(name)
         if instead is not None:
             warnings.warn(
-                f"ErrorCode.{name} is deprecated since 0.7.0; use ErrorCode.{instead}",
+                f"ErrorCode.{name} is deprecated since 0.6.0; use ErrorCode.{instead}",
                 DeprecationWarning,
                 stacklevel=2,
             )
@@ -65,7 +65,7 @@ class ErrorCode(Enum, metaclass=_ErrorCodeType):
     WORKFLOW_NOT_FOUND = 1005
     WORKFLOW_ALREADY_EXISTS = 1006
     WORKFLOW_CANCELED = 1007
-    WORKFLOW_CANCELLED = 1007  # Deprecated since 0.7.0: use WORKFLOW_CANCELED.
+    WORKFLOW_CANCELLED = 1007  # Deprecated since 0.6.0: use WORKFLOW_CANCELED.
     WORKFLOW_TERMINATED = 1008
     WORKFLOW_QUERY_FAILED = 1009
     WORKFLOW_EVENT_FAILED = 1010
@@ -98,7 +98,7 @@ class ErrorCode(Enum, metaclass=_ErrorCodeType):
     DATA_LOSS = 3014
     UNKNOWN = 3015
 
-    # Deprecated since 0.7.0: the names above.
+    # Deprecated since 0.6.0: the names above.
     CLIENT_CONNECTION_FAILED = 3001
     CLIENT_UNAUTHORIZED = 3002
     CLIENT_REQUEST_TIMEOUT = 3003
@@ -114,7 +114,7 @@ class ErrorCode(Enum, metaclass=_ErrorCodeType):
 
     # Internal errors (9xxx)
     INTERNAL = 9001
-    INTERNAL_ERROR = 9001  # Deprecated since 0.7.0: use INTERNAL.
+    INTERNAL_ERROR = 9001  # Deprecated since 0.6.0: use INTERNAL.
     SERIALIZATION_ERROR = 9002
     DESERIALIZATION_ERROR = 9003
 
