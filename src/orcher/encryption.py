@@ -65,9 +65,7 @@ def _checked_key(what: str, key: object) -> bytes:
         raise TypeError(f"{what} must be bytes, got {type(key).__name__}")
     key = bytes(key)
     if len(key) != KEY_LENGTH:
-        raise ValueError(
-            f"{what} must be exactly {KEY_LENGTH} bytes (AES-256-GCM), got {len(key)}"
-        )
+        raise ValueError(f"{what} must be exactly {KEY_LENGTH} bytes (AES-256-GCM), got {len(key)}")
     return key
 
 
@@ -97,6 +95,15 @@ class Encryption:
             that name one of these ids are decrypted with it, and nothing is
             encrypted with it. This keeps payloads readable after their key
             is rotated out.
+        reject_unencrypted: Refuse every payload received that is not
+            encrypted (an empty one excepted), rather than reading it as it
+            is. Without it, a plain payload is read as it is, which keeps runs
+            started before encryption was turned on readable, but also lets
+            whoever can write to the engine's storage replace an encrypted
+            value with a plain one unnoticed. Turn it on once every run, and
+            every client and worker that writes payloads, encrypts with this
+            key. A refused payload fails the workflow step or task it belongs
+            to, as one that cannot be decrypted does.
 
     Raises:
         ValueError: A key that is not exactly 32 bytes, a blank id, or a
@@ -109,9 +116,14 @@ class Encryption:
     key: bytes = field(repr=False)
     key_id: str | None = None
     decryption_keys: Mapping[str, bytes] | None = field(default=None, repr=False)
+    reject_unencrypted: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "key", _checked_key("encryption key", self.key))
+        if not isinstance(self.reject_unencrypted, bool):
+            raise TypeError(
+                f"reject_unencrypted must be a bool, got {type(self.reject_unencrypted).__name__}"
+            )
         if self.key_id is not None:
             _checked_key_id("key_id", self.key_id)
         if self.decryption_keys is not None:
@@ -140,7 +152,10 @@ class Encryption:
 
     def __repr__(self) -> str:
         ids = sorted(self.decryption_keys) if self.decryption_keys else []
-        return f"Encryption(key=<hidden>, key_id={self.key_id!r}, decryption_key_ids={ids!r})"
+        return (
+            f"Encryption(key=<hidden>, key_id={self.key_id!r}, decryption_key_ids={ids!r}, "
+            f"reject_unencrypted={self.reject_unencrypted!r})"
+        )
 
 
 def check_compression(compression: object) -> None:
@@ -154,9 +169,7 @@ def check_encryption(encryption: object) -> None:
     """Raise TypeError unless ``encryption`` is None or an :class:`Encryption`."""
     if encryption is not None and not isinstance(encryption, Encryption):
         # The type only: the value may be a raw key.
-        raise TypeError(
-            f"encryption must be an orcher.Encryption, got {type(encryption).__name__}"
-        )
+        raise TypeError(f"encryption must be an orcher.Encryption, got {type(encryption).__name__}")
 
 
 def native_payload_seal(
@@ -178,4 +191,5 @@ def native_payload_seal(
         key_id=encryption.key_id,
         decryption_keys=dict(encryption.decryption_keys or {}),
         compression=compression,
+        reject_unencrypted=encryption.reject_unencrypted,
     )

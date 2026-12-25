@@ -33,9 +33,7 @@ assert len(KEY) == 32 and len(OLD_KEY) == 32
 
 def shows_a_key(text: str) -> bool:
     return any(
-        secret in text
-        for key in (KEY, OLD_KEY)
-        for secret in (key.decode(), key.hex(), repr(key))
+        secret in text for key in (KEY, OLD_KEY) for secret in (key.decode(), key.hex(), repr(key))
     )
 
 
@@ -157,6 +155,31 @@ def test_the_native_seal_does_not_show_or_return_a_key() -> None:
     assert not hasattr(config, "payload_seal")
 
 
+def test_payloads_are_read_unencrypted_unless_refused() -> None:
+    assert Encryption(key=KEY).reject_unencrypted is False
+    native = RecordingNative()
+    native_payload_seal(native, Encryption(key=KEY), None)
+    native_payload_seal(native, Encryption(key=KEY, reject_unencrypted=True), "gzip")
+    assert [seal["reject_unencrypted"] for seal in native.seals] == [False, True]
+    assert "reject_unencrypted=True" in repr(Encryption(key=KEY, reject_unencrypted=True))
+
+
+@pytest.mark.parametrize("value", [1, "yes", None])
+def test_reject_unencrypted_is_a_bool(value: Any) -> None:
+    with pytest.raises(TypeError, match="reject_unencrypted"):
+        Encryption(key=KEY, reject_unencrypted=value)
+
+
+def test_the_native_seal_refuses_a_plain_payload_when_asked() -> None:
+    native = pytest.importorskip("orcher._native")
+    strict = native.PayloadSeal(key=KEY, reject_unencrypted=True)
+    assert strict.reject_unencrypted is True
+    assert "reject_unencrypted=True" in repr(strict)
+    assert native.PayloadSeal(key=KEY).reject_unencrypted is False
+    with pytest.raises(ValueError, match="reject_unencrypted"):
+        native.PayloadSeal(compression="gzip", reject_unencrypted=True)
+
+
 # --- compression -----------------------------------------------------------
 
 
@@ -266,6 +289,7 @@ def test_the_client_connects_with_its_encryption_and_compression() -> None:
         "key_id": "k2",
         "decryption_keys": {"k1": OLD_KEY},
         "compression": "gzip",
+        "reject_unencrypted": False,
     }
 
 
@@ -282,9 +306,7 @@ def test_the_worker_host_starts_with_the_same_options_as_the_client() -> None:
     client_seal = connected_client_seal(
         ClientConfig(server_url=URL, encryption=encryption, compression="gzip")
     )
-    config = WorkerConfig(
-        server_url=URL, task_queue="q", encryption=encryption, compression="gzip"
-    )
+    config = WorkerConfig(server_url=URL, task_queue="q", encryption=encryption, compression="gzip")
     _, worker_seal, _ = started_worker(Worker(config))
     assert worker_seal == client_seal
 
@@ -302,7 +324,13 @@ def test_the_builder_carries_both_options_to_the_host() -> None:
     assert worker.config.encryption is encryption
     assert worker.config.compression == "gzip"
     _, seal, _ = started_worker(worker)
-    assert seal == {"key": KEY, "key_id": None, "decryption_keys": {}, "compression": "gzip"}
+    assert seal == {
+        "key": KEY,
+        "key_id": None,
+        "decryption_keys": {},
+        "compression": "gzip",
+        "reject_unencrypted": False,
+    }
 
 
 def test_the_builder_can_turn_them_off_again() -> None:

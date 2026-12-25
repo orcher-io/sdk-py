@@ -108,6 +108,7 @@ pub struct PyPayloadSeal {
     /// The ids of the keys kept for reading, sorted. Never the keys.
     decryption_key_ids: Vec<String>,
     compression: Option<String>,
+    reject_unencrypted: bool,
 }
 
 impl PyPayloadSeal {
@@ -119,18 +120,27 @@ impl PyPayloadSeal {
 
 #[pymethods]
 impl PyPayloadSeal {
-    /// `PayloadSeal(key=None, key_id=None, decryption_keys=None, compression=None)`
+    /// `PayloadSeal(key=None, key_id=None, decryption_keys=None, compression=None,
+    /// reject_unencrypted=False)`
     ///
-    /// Raises `ValueError` for a configuration that cannot be used; see
+    /// With `reject_unencrypted`, every payload received that the seal did
+    /// not produce (an empty one excepted) is refused rather than read as it
+    /// is. Raises `ValueError` for a configuration that cannot be used; see
     /// `build_seal`.
     #[new]
-    #[pyo3(signature = (key = None, key_id = None, decryption_keys = None, compression = None))]
+    #[pyo3(signature = (key = None, key_id = None, decryption_keys = None, compression = None, reject_unencrypted = false))]
     fn new(
         key: Option<Vec<u8>>,
         key_id: Option<String>,
         decryption_keys: Option<HashMap<String, Vec<u8>>>,
         compression: Option<String>,
+        reject_unencrypted: bool,
     ) -> PyResult<Self> {
+        if reject_unencrypted && key.is_none() {
+            return Err(PyValueError::new_err(
+                "reject_unencrypted was given without an encryption key",
+            ));
+        }
         let mut decryption_keys: Vec<(String, Vec<u8>)> =
             decryption_keys.unwrap_or_default().into_iter().collect();
         decryption_keys.sort_by(|a, b| a.0.cmp(&b.0));
@@ -140,14 +150,28 @@ impl PyPayloadSeal {
             &decryption_keys,
             compression.as_deref(),
         )
-        .map_err(PyValueError::new_err)?;
+        .map_err(PyValueError::new_err)?
+        .map(|seal| {
+            if reject_unencrypted {
+                seal.sealed_only()
+            } else {
+                seal
+            }
+        });
         Ok(Self {
             seal,
             encrypted: key.is_some(),
             key_id,
             decryption_key_ids: decryption_keys.into_iter().map(|(id, _)| id).collect(),
             compression,
+            reject_unencrypted,
         })
+    }
+
+    /// Whether payloads that were not encrypted are refused.
+    #[getter]
+    fn reject_unencrypted(&self) -> bool {
+        self.reject_unencrypted
     }
 
     /// Whether payloads are encrypted.
@@ -169,11 +193,12 @@ impl PyPayloadSeal {
             None => "None".to_string(),
         };
         format!(
-            "PayloadSeal(encrypted={}, key_id={}, decryption_key_ids={:?}, compression={})",
+            "PayloadSeal(encrypted={}, key_id={}, decryption_key_ids={:?}, compression={}, reject_unencrypted={})",
             if self.encrypted { "True" } else { "False" },
             text(&self.key_id),
             self.decryption_key_ids,
             text(&self.compression),
+            if self.reject_unencrypted { "True" } else { "False" },
         )
     }
 }
@@ -312,6 +337,25 @@ mod tests {
         ] {
             assert!(result.is_err(), "{what} was accepted");
         }
+    }
+
+    #[test]
+    fn rejecting_unencrypted_payloads_refuses_a_plain_one() {
+        let seal = PyPayloadSeal::new(Some(KEY.to_vec()), None, None, None, true).unwrap();
+        assert!(seal.reject_unencrypted());
+        let sealed = seal.seal().unwrap();
+        assert!(sealed.is_sealed_only());
+        assert!(sealed.open(PLAIN).is_err(), "a plain payload was read");
+        let wrapped = sealed.seal(PLAIN).unwrap();
+        assert_eq!(sealed.open(&wrapped).unwrap().as_deref(), Some(PLAIN));
+
+        let lenient = PyPayloadSeal::new(Some(KEY.to_vec()), None, None, None, false).unwrap();
+        assert!(!lenient.seal().unwrap().is_sealed_only());
+    }
+
+    #[test]
+    fn rejecting_unencrypted_payloads_needs_a_key() {
+        assert!(PyPayloadSeal::new(None, None, None, Some(GZIP.into()), true).is_err());
     }
 
     #[test]

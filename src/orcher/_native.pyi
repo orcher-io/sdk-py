@@ -368,6 +368,7 @@ class PayloadSeal:
         key_id: str | None = None,
         decryption_keys: dict[str, bytes] | None = None,
         compression: str | None = None,
+        reject_unencrypted: bool = False,
     ) -> None:
         """Raises ValueError for a key that is not 32 bytes, a blank key id,
         decryption keys without a key, or an unknown compression."""
@@ -376,6 +377,8 @@ class PayloadSeal:
     def encrypted(self) -> bool: ...
     @property
     def compression(self) -> str | None: ...
+    @property
+    def reject_unencrypted(self) -> bool: ...
     def __repr__(self) -> str: ...
 
 # =============================================================================
