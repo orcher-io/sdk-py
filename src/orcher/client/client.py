@@ -479,7 +479,9 @@ class Client:
         # Both are optional, as in the Rust and TypeScript SDKs: a missing id
         # becomes a random UUID and a missing queue becomes "default".
         workflow_id = workflow_id or str(uuid.uuid4())
-        task_queue = task_queue or "default"
+        # None is the default queue; an empty name is sent as it is, so the
+        # engine refuses it, as it does for every other SDK.
+        task_queue = "default" if task_queue is None else task_queue
 
         # One argument is sent as itself, several so that the worker passes
         # them one to one as positional arguments (see pack_arguments).

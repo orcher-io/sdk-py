@@ -41,6 +41,9 @@ What changes:
   `CLIENT_INVALID_REQUEST`. The new codes are `PERMISSION_DENIED`, `NOT_FOUND`,
   `ALREADY_EXISTS`, `UNAVAILABLE`, `RESOURCE_EXHAUSTED`, `FAILED_PRECONDITION`,
   `ABORTED`, `OUT_OF_RANGE`, `UNIMPLEMENTED`, `DATA_LOSS` and `UNKNOWN`.
+- `start_workflow(..., task_queue="")` sends the empty name, which the engine
+  refuses with `INVALID_ARGUMENT`, as it does for the other SDKs. It used to
+  start the run on the `default` queue. Leave `task_queue` out for that.
 - `is_retryable` is false for a missing workflow, a taken id, a run that
   failed, was cancelled, was terminated or timed out, a refused key and a
   missing scope. It is true for an unreachable or unavailable engine.

@@ -91,6 +91,15 @@ def test_an_id_in_use_names_the_run_holding_it() -> None:
     assert caught.value.run_id == "run-0"
 
 
+def test_no_queue_is_the_default_queue_and_an_empty_one_is_sent_as_it_is() -> None:
+    """An empty name reaches the engine, which refuses it as for every SDK."""
+    connection = FakeConnection(started(), started())
+    run(client_on(connection).start_workflow("checkout", workflow_id="a"))
+    run(client_on(connection).start_workflow("checkout", workflow_id="b", task_queue=""))
+    assert connection.calls[0].start_workflow.task_queue == "default"
+    assert connection.calls[1].start_workflow.task_queue == ""
+
+
 # ---- Refusals ----
 
 
