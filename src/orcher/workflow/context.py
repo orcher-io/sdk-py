@@ -27,6 +27,12 @@ from orcher._internal.arguments import pack_arguments
 from orcher._internal.priority import check_priority
 from orcher.types import DEFAULT_MAX_ATTEMPTS, RetryPolicy, WorkflowExecution
 from orcher.workflow.child import ChildWorkflowHandle
+from orcher.workflow.child_call import (
+    ChildWorkflowCall,
+    ChildWorkflowCallOptions,
+    OrphanPolicy,
+    _child_legacy_options,
+)
 from orcher.workflow.info import WorkflowInfo
 from orcher.workflow.random import WorkflowRandom
 from orcher.workflow.sentinels import CHILD_FAILED_SENTINEL, TASK_FAILED_SENTINEL
@@ -358,7 +364,47 @@ class WorkflowContext:
         )
 
     @property
+    def workflow_id(self) -> str:
+        """The workflow's id."""
+        return self._info.workflow_id
+
+    @property
+    def run_id(self) -> str:
+        """The id of this run of the workflow."""
+        return self._info.run_id
+
+    @property
+    def workflow_type(self) -> str:
+        """The workflow's type, the name it is registered under."""
+        return self._info.workflow_type
+
+    @property
+    def task_queue(self) -> str:
+        """The task queue the workflow runs on."""
+        return self._info.task_queue
+
+    @property
+    def namespace(self) -> str:
+        """The namespace the workflow runs in."""
+        return self._info.namespace
+
+    @property
+    def attempt(self) -> int:
+        """Which attempt of the workflow this run is, from 1."""
+        return self._info.attempt
+
+    @property
     def replaying(self) -> bool:
+        """Deprecated since 0.6.0: use :attr:`is_replaying`, the name every SDK uses."""
+        warnings.warn(
+            "WorkflowContext.replaying is deprecated: use ctx.is_replaying",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.is_replaying
+
+    @property
+    def is_replaying(self) -> bool:
         """Whether the code is re-running what an earlier activation of the run
         already ran.
 
@@ -1121,44 +1167,52 @@ class WorkflowContext:
         await self._until_resolved(f"Waiting for timer: {timer_id}", cache_key)
         self._observe(cache_key)
 
-    async def execute_child_workflow(
+    def execute_child_workflow(
         self,
         workflow_type: str,
         *,
-        workflow_id: str | None = None,
         args: tuple[Any, ...] = (),
-        task_queue: str | None = None,
-        retry_policy: RetryPolicy | None = None,
-    ) -> Any:
+        **legacy: Any,
+    ) -> ChildWorkflowCall[Any]:
         """Start a child workflow and wait for its result.
+
+        Its options are chained on the call, as for a task:
+        ``.workflow_id(..)``, ``.task_queue(..)``, ``.execution_timeout(..)``,
+        ``.orphan_policy(..)`` and ``.retry_policy(..)``. Without an id, the
+        child is named after its parent's id and where the parent starts it
+        (``{parent id}-child-{sequence}``): the same on every replay, and
+        different for every parent. Without a retry policy, a failed child is
+        not retried and its failure reaches the parent; a policy has the same
+        meaning as a workflow start's.
 
         Args:
             workflow_type: Type/name of the child workflow.
-            workflow_id: Optional ID for the child workflow. When omitted,
-                one is derived from the parent's workflow id and where the
-                child is started in the parent's code
-                (``{parent id}-child-{sequence}``): the same on every replay,
-                and different for every parent. The engine echoes this id back
-                on completion for correlation. Supply one to address the child
-                later (events, cancel) by a name of your choosing.
             args: Arguments to pass to the child workflow, one to one onto
                 its parameters after the context. A single dict argument is
                 spread as keyword arguments.
-            task_queue: Optional task queue (defaults to parent's queue).
-            retry_policy: How the child is retried when a run of it fails,
-                with the same meaning as a workflow start's: ``max_attempts``
-                counts the first run, ``0`` retries without limit, and a
-                policy that leaves it alone allows 3. When omitted, no policy
-                is sent: a failed child is not retried and its failure
-                reaches the parent.
 
         Returns:
-            The value the child workflow returned, as in the Rust and
-            TypeScript SDKs. The child's failure is raised as a
-            ``WorkflowError``. To hold a handle and interact with a running
-            child (events, cancel), use ``start_child_workflow`` instead.
+            A call to await for the value the child returned. The child's
+            failure is raised as a ``WorkflowError``. To hold a handle and
+            interact with a running child (events, cancel), use
+            ``start_child_workflow`` instead.
+
+        Example:
+            >>> receipt = await (
+            ...     ctx.execute_child_workflow("charge", args=(order,))
+            ...     .workflow_id(f"charge-{order_id}")
+            ... )
         """
-        child_retry_policy = _workflow_retry_policy(retry_policy)
+        call: ChildWorkflowCall[Any] = ChildWorkflowCall(
+            lambda options: self._run_child(workflow_type, args, options)
+        )
+        return _child_legacy_options(call, legacy, "execute_child_workflow")
+
+    async def _run_child(
+        self, workflow_type: str, args: tuple[Any, ...], options: ChildWorkflowCallOptions
+    ) -> Any:
+        workflow_id = options.workflow_id
+        child_retry_policy = _workflow_retry_policy(options.retry_policy)
         # One number from the step counter on every path. A child given no id
         # is named after its parent and that number, so the id is the same on
         # every replay; the engine echoes it back with the child's outcome.
@@ -1192,10 +1246,14 @@ class WorkflowContext:
                     "sequence": sequence,
                     "workflow_id": workflow_id,
                     "workflow_type": workflow_type,
-                    "task_queue": task_queue or self._info.task_queue,
+                    "task_queue": options.task_queue or self._info.task_queue,
                     "input": [input_payload],
-                    "timeout": None,
-                    "orphan_policy": "Cancel",
+                    "timeout": (
+                        _duration_parts(options.execution_timeout)
+                        if options.execution_timeout is not None
+                        else None
+                    ),
+                    "orphan_policy": str(options.orphan_policy or OrphanPolicy.CANCEL),
                     "retry_policy": child_retry_policy,
                 }
             }
@@ -1463,6 +1521,18 @@ class WorkflowContext:
         self._update_handlers[name] = handler
 
     async def cancel_child(self, workflow_id: str) -> None:
+        """Deprecated since 0.6.0: cancel with the child's handle,
+        ``await handle.cancel()``, as every SDK does.
+        """
+        warnings.warn(
+            "WorkflowContext.cancel_child is deprecated: use handle.cancel() on the "
+            "handle start_child_workflow gives",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        await self._cancel_child(workflow_id)
+
+    async def _cancel_child(self, workflow_id: str) -> None:
         """Cancel a child workflow this workflow started.
 
         The child is canceled the way a client cancels a workflow, and waiting
@@ -1573,44 +1643,45 @@ class WorkflowContext:
 
     # ── Fire-and-Forget Child Workflows ──────────────────────────────
 
-    async def start_child_workflow(
+    def start_child_workflow(
         self,
         workflow_type: str,
         *,
-        workflow_id: str | None = None,
         args: tuple[Any, ...] = (),
-        task_queue: str | None = None,
-        retry_policy: RetryPolicy | None = None,
-    ) -> ChildWorkflowHandle[Any]:
+        **legacy: Any,
+    ) -> ChildWorkflowCall[ChildWorkflowHandle[Any]]:
         """Start a child workflow without waiting for its result.
 
-        Returns a ``ChildWorkflowHandle`` immediately. This call does NOT
+        Awaiting the call gives a ``ChildWorkflowHandle`` at once. It does NOT
         suspend, so several children can be started before any is awaited:
         start N, then ``await handle.result()`` on each to run them
         concurrently. Use ``execute_child_workflow`` for the common
-        start-and-wait case.
+        start-and-wait case. Options are chained on the call, as for
+        ``execute_child_workflow``.
 
         Args:
             workflow_type: Type/name of the child workflow.
-            workflow_id: Optional ID for the child. When omitted, one is
-                derived from the parent's workflow id and the step sequence
-                (``{parent id}-child-{sequence}``), as in
-                ``execute_child_workflow``.
             args: Arguments to pass, as for ``execute_child_workflow``.
-            task_queue: Optional task queue (defaults to parent's queue).
-            retry_policy: How the child is retried, as for
-                ``execute_child_workflow``. When omitted, a failed child is
-                not retried.
 
         Returns:
-            A handle for later interaction with the child.
+            A call to await for a handle to the child (its result, events,
+            cancel).
 
         Example:
             >>> a = await ctx.start_child_workflow("charge", args=(order,))
             >>> b = await ctx.start_child_workflow("reserve", args=(order,))
             >>> charged, reserved = await a.result(), await b.result()
         """
-        child_retry_policy = _workflow_retry_policy(retry_policy)
+        call: ChildWorkflowCall[ChildWorkflowHandle[Any]] = ChildWorkflowCall(
+            lambda options: self._begin_child(workflow_type, args, options)
+        )
+        return _child_legacy_options(call, legacy, "start_child_workflow")
+
+    async def _begin_child(
+        self, workflow_type: str, args: tuple[Any, ...], options: ChildWorkflowCallOptions
+    ) -> ChildWorkflowHandle[Any]:
+        workflow_id = options.workflow_id
+        child_retry_policy = _workflow_retry_policy(options.retry_policy)
         # One number from the step counter on every path; a child given no id
         # is named after its parent and that number (see _default_child_id).
         sequence = self._next_sequence()
@@ -1642,10 +1713,14 @@ class WorkflowContext:
                     "sequence": sequence,
                     "workflow_id": workflow_id,
                     "workflow_type": workflow_type,
-                    "task_queue": task_queue or self._info.task_queue,
+                    "task_queue": options.task_queue or self._info.task_queue,
                     "input": [input_payload],
-                    "timeout": None,
-                    "orphan_policy": "Cancel",
+                    "timeout": (
+                        _duration_parts(options.execution_timeout)
+                        if options.execution_timeout is not None
+                        else None
+                    ),
+                    "orphan_policy": str(options.orphan_policy or OrphanPolicy.CANCEL),
                     "retry_policy": child_retry_policy,
                 }
             }

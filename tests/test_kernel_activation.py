@@ -81,7 +81,7 @@ def test_the_run_and_its_start_are_loaded() -> None:
     assert loaded.input == {"n": 1}
     assert loaded.activation_id == bytes([1, 2, 3])
     # Nothing settled yet: not replaying.
-    assert loaded.context.replaying is False
+    assert loaded.context.is_replaying is False
 
 
 @pytest.mark.parametrize(("attempt", "reads"), [(1, 1), (2, 2), (0, 1)])
@@ -145,7 +145,7 @@ def test_settled_steps_children_and_timers_are_cached_with_their_times() -> None
         "ns",
     )
     ctx = loaded.context
-    assert ctx.replaying is True
+    assert ctx.is_replaying is True
     cached = ctx._cached_results
     assert cached["task:charge_1"] == 7
     assert cached["task:charge_2"] == {

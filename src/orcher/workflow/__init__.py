@@ -15,6 +15,7 @@ This module provides components for workflow execution:
 
 # Core context and utilities
 from orcher.workflow.child import ChildWorkflowHandle
+from orcher.workflow.child_call import ChildWorkflowCall, OrphanPolicy
 
 # Command types
 from orcher.workflow.commands import (
@@ -72,6 +73,8 @@ __all__ = [
     "WorkflowRandom",
     "WorkflowTime",
     "ChildWorkflowHandle",
+    "ChildWorkflowCall",
+    "OrphanPolicy",
     # Execution types
     "WorkflowExecution",
     "WorkflowExecutionInfo",

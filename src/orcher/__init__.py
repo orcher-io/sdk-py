@@ -114,7 +114,9 @@ from orcher.worker import Worker, WorkerBuilder, WorkerConfig, WorkerState
 
 # Workflow context - import specific items from workflow module
 from orcher.workflow import (
+    ChildWorkflowCall,
     ChildWorkflowHandle,
+    OrphanPolicy,
     Saga,
     SagaBuilder,
     WorkflowContext,
@@ -161,7 +163,9 @@ __all__ = [
     "WorkflowInfo",
     "WorkflowRandom",
     "WorkflowTime",
+    "ChildWorkflowCall",
     "ChildWorkflowHandle",
+    "OrphanPolicy",
     "Saga",
     "SagaBuilder",
     # Task context
