@@ -291,6 +291,14 @@ class HeldRun:
         ``WorkflowSuspendedError``, which interceptors take for a suspension."""
         from orcher.errors import WorkflowSuspendedError
 
+        if self.task.done():
+            # The code already ended, as a run that completes or fails does
+            # in its last activation: nothing is left to stop.
+            if not self.task.cancelled():
+                # Retrieved, so asyncio does not log it as never retrieved.
+                self.task.exception()
+            self.waits.loop.close()
+            return
         reason = str(getattr(self.ctx, "_parked_reason", "waiting"))
         self.waits.evict((lambda: WorkflowSuspendedError(reason)) if suspended else RunEvicted)
         try:
