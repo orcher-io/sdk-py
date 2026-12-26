@@ -308,6 +308,21 @@ class WorkflowContext:
         # are both fixed.
         self._cancel_requested = False
         self._cancel_requested_order: int | None = None
+        # How far the code has been handed the outcomes the run holds, as a
+        # place in the order the run observes them; None while nothing steps
+        # the code, when every outcome is there at once. Stepped, the code is
+        # handed one outcome at a time, in that order, and runs as far as it
+        # can before it is handed the next, on the first run and on every
+        # replay alike. Steps are numbered in the order the code reaches them,
+        # so this keeps their numbers: without it, a branch whose result is
+        # already in the journal would run on and reach its next step before
+        # another branch had reached its first.
+        self._released_through: int | None = None
+        # Why a call of the code last parked, for what is logged if the code
+        # swallows the signal that ends it there.
+        self._parked_reason = "waiting"
+        # The places of the outcomes the run holds, handed to the code or not.
+        self._held_orders: set[int] = set()
         self._cancel_delivered = False
 
         # Updates the engine already answered, oldest first, each with when it
@@ -590,10 +605,45 @@ class WorkflowContext:
         """
         if self._live is None:
             raise self._waiting(reason)
-        while key not in self._cached_results:
-            await self._live.park()
+        self._parked_reason = reason
         at = journal_key or key
+        while key not in self._cached_results or not self._handed(self._resolved_order.get(at)):
+            await self._live.park()
         await self._at_wait(True, self._resolved_at.get(at), self._resolved_order.get(at))
+
+    def _handed(self, order: int | None) -> bool:
+        """Whether the code has been handed the outcome at ``order``; see
+        ``_released_through``. One with no place is always there."""
+        return self._released_through is None or order is None or order <= self._released_through
+
+    async def _turn(self, order: int | None) -> bool:
+        """Wait until the code is handed the outcome at ``order``: a branch
+        whose outcome the journal holds goes on in its turn, not before the
+        branches whose outcomes came first. Says whether it had to wait."""
+        waited = False
+        while not self._handed(order) and self._live is not None:
+            await self._live.park()
+            waited = True
+        return waited
+
+    async def _turn_for(self, key: str, journal_key: str | None = None) -> None:
+        """``_turn`` for the outcome held under ``key``, if the journal holds
+        one; ``journal_key`` says where it was journaled, when that is not
+        ``key``."""
+        if key in self._cached_results:
+            await self._turn(self._resolved_order.get(journal_key or key))
+
+    def _hand_next(self) -> bool:
+        """Hand the code the next outcome the run holds that it has not been
+        handed yet (internal; the worker calls it once the code can go no
+        further). False once it has been handed them all."""
+        if self._released_through is None:
+            return False
+        later = [order for order in self._held_orders if order > self._released_through]
+        if not later:
+            return False
+        self._released_through = min(later)
+        return True
 
     async def _until_woken(self, reason: str) -> None:
         """Wait for the run's next outcomes, for a call that looks for its own
@@ -601,6 +651,7 @@ class WorkflowContext:
         worker wakes it."""
         if self._live is None:
             raise self._waiting(reason)
+        self._parked_reason = reason
         await self._live.park()
 
     def _reach(
@@ -647,6 +698,7 @@ class WorkflowContext:
         observed it in an earlier activation as the activation marks it
         (internal)."""
         self._newest_outcome = max(self._newest_outcome, order)
+        self._held_orders.add(order)
         if seen_before:
             self._any_outcome_seen_before = True
         elif self._first_new_outcome is None or order < self._first_new_outcome:
@@ -771,6 +823,7 @@ class WorkflowContext:
             self._resolved_at.get(task_id),
             self._resolved_order.get(task_id),
         )
+        await self._turn_for(cache_key, task_id)
 
         def received() -> Any:
             self._observe(task_id)
@@ -1056,6 +1109,7 @@ class WorkflowContext:
             self._resolved_at.get(task_id),
             self._resolved_order.get(task_id),
         )
+        await self._turn_for(cache_key, task_id)
 
         # On replay, the creation task's journaled result is a serialized SessionInfo.
         def opened() -> SessionContext:
@@ -1144,6 +1198,7 @@ class WorkflowContext:
             self._resolved_at.get(cache_key),
             self._resolved_order.get(cache_key),
         )
+        await self._turn_for(cache_key)
         if cache_key in self._cached_results:
             self._observe(cache_key)
             return
@@ -1275,6 +1330,7 @@ class WorkflowContext:
                 self._resolved_at.get(cache_key),
                 self._resolved_order.get(cache_key),
             )
+            await self._turn_for(cache_key)
         if cache_key not in self._cached_results:
             await self._until_resolved(f"Waiting for child workflow: {workflow_id}", cache_key)
         self._observe(cache_key)
@@ -1399,6 +1455,11 @@ class WorkflowContext:
                     else None
                 ),
             )
+            # The event or the deadline is this wait's once the code is handed
+            # the first of them; look again then, since another wait may have
+            # taken the event meanwhile.
+            if known_order and await self._turn(min(known_order)):
+                continue
             if buffer:
                 event_at = positions[0] if positions else -math.inf
                 if not timer_fired or event_at < fired_at:
@@ -1620,6 +1681,7 @@ class WorkflowContext:
             self._resolved_at.get(cache_key),
             self._resolved_order.get(cache_key),
         )
+        await self._turn_for(cache_key)
         if cache_key in self._cached_results:
             self._observe(cache_key)
             return
@@ -1990,8 +2052,10 @@ class WorkflowContext:
         for key, order in (times.get("resolved_order") or {}).items():
             if isinstance(order, int):
                 self._resolved_order[key] = order
+                self._held_orders.add(order)
         for name, orders in (times.get("event_orders") or {}).items():
             self._event_orders[name] = [o for o in orders if isinstance(o, int)]
+            self._held_orders.update(self._event_orders[name])
 
     def _add_outcomes(
         self, results: dict[str, Any], times: dict[str, Any], children: list[str]
@@ -2009,11 +2073,12 @@ class WorkflowContext:
         for key, at_ms in (times.get("resolved_at") or {}).items():
             self._resolved_at.setdefault(key, at_ms)
         for key, order in (times.get("resolved_order") or {}).items():
-            self._resolved_order.setdefault(key, order)
+            self._held_orders.add(self._resolved_order.setdefault(key, order))
         for name, at in (times.get("events") or {}).items():
             self._event_times.setdefault(name, []).extend(at)
         for name, orders in (times.get("event_orders") or {}).items():
             self._event_orders.setdefault(name, []).extend(orders)
+            self._held_orders.update(o for o in orders if isinstance(o, int))
         self._journaled_children.update(children)
 
     def _clear_commands(self) -> None:

@@ -15,6 +15,23 @@ what to use in place of anything deprecated.
 To find what your code still uses, run its tests with
 `python -W error::DeprecationWarning`.
 
+## 0.6.1
+
+Branches that run at the same time (`asyncio.gather`, tasks started with
+`asyncio.create_task`) now keep the same step ids on every replay, however
+their results come back. Before, a branch whose result was already in the
+history ran on to its next step before the other branches had reached their
+first, so the steps were numbered differently from the first run. With two or
+more steps in each branch, the run failed as not deterministic.
+
+The worker now hands the workflow the history's results one at a time, in the
+order the engine recorded them, and lets the code run as far as it can before
+handing it the next, as the Go and Java SDKs do. Nothing changes in your code.
+
+A run started before this release with two or more steps in each of several
+branches at once may not replay under it, if its results came back in another
+order from the calls. Such a run was already affected by the bug above.
+
 ## 0.6.0
 
 The Python SDK now uses the names the other Orcher SDKs use. Each old name

@@ -193,10 +193,11 @@ class LiveWaits:
         self.outer = outer
         self._parked: list[asyncio.Future[None]] = []
         self.evicted = False
+        self._stop: Callable[[], BaseException] = RunEvicted
 
     async def park(self) -> None:
         if self.evicted:
-            raise RunEvicted()
+            raise self._stop()
         parked: asyncio.Future[None] = self.loop.create_future()
         self._parked.append(parked)
         await parked
@@ -207,12 +208,13 @@ class LiveWaits:
             if not future.done():
                 future.set_result(None)
 
-    def evict(self) -> None:
+    def evict(self, stop: Callable[[], BaseException] = RunEvicted) -> None:
         self.evicted = True
+        self._stop = stop
         parked, self._parked = self._parked, []
         for future in parked:
             if not future.done():
-                future.set_exception(RunEvicted())
+                future.set_exception(stop())
 
     def bridge(self, work: asyncio.Future[Any]) -> asyncio.Future[Any]:
         """``work``, running on the worker's loop, as a future of the run's."""
@@ -274,12 +276,23 @@ class HeldRun:
                 continue
             if self.waits.loop.has_ready():
                 continue
+            if self.ctx._hand_next():
+                # The code went as far as it could with what it was handed: it
+                # is handed the next outcome, and every call that waits looks
+                # again.
+                self.waits.wake()
+                continue
             raise WorkflowSuspendedError("waiting, held between activations")
 
-    def evict(self) -> None:
+    def evict(self, *, suspended: bool = False) -> None:
         """Drop the run: its code is ended where it waits, and nothing it does
-        from there is kept."""
-        self.waits.evict()
+        from there is kept. ``suspended``: the run was never to be held, so
+        its code ends as a run replayed from the start does at a wait, with
+        ``WorkflowSuspendedError``, which interceptors take for a suspension."""
+        from orcher.errors import WorkflowSuspendedError
+
+        reason = str(getattr(self.ctx, "_parked_reason", "waiting"))
+        self.waits.evict((lambda: WorkflowSuspendedError(reason)) if suspended else RunEvicted)
         try:
             self.waits.loop.step()
             if not self.task.done():
@@ -289,7 +302,14 @@ class HeldRun:
             logger.debug(f"Dropping held run {self.run_id}: {e!r}")
         if self.task.done() and not self.task.cancelled():
             # Retrieved, so asyncio does not log it as never retrieved.
-            self.task.exception()
+            returned = self.task.exception() is None
+            if returned and suspended:
+                logger.warning(
+                    f"Workflow {self.ctx.info.workflow_id} returned while a step it started "
+                    f"is still waiting ({reason}). The run waits for the step and the "
+                    "returned value is ignored. Catch `Exception`, not everything, around "
+                    "a step, and await every step the workflow starts."
+                )
         self.waits.loop.close()
 
 
