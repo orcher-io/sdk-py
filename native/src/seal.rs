@@ -278,10 +278,13 @@ mod tests {
             writer.open(stored.as_bytes()).unwrap().as_deref(),
             Some(PLAIN)
         );
-        // A reader that only decrypts is left holding gzip, not the value.
+        // A reader without compression still reads it: since sdk-core
+        // 0.29.0 a payload is opened by the layers it says it carries.
         let decrypt_only = seal(Some(&KEY), None, &[], None).unwrap().unwrap();
-        let half_open = decrypt_only.open(stored.as_bytes());
-        assert!(!matches!(half_open, Ok(Some(ref plain)) if plain == PLAIN));
+        assert_eq!(
+            decrypt_only.open(stored.as_bytes()).unwrap().as_deref(),
+            Some(PLAIN)
+        );
     }
 
     #[test]
