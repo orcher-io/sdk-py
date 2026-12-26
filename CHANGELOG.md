@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.7.0](https://github.com/orcher-io/sdk-py/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **workflow:** remove the workflow version ([#161](https://github.com/orcher-io/sdk-py/issues/161))
+
+### Features
+
+* **workflow:** remove the workflow version ([#161](https://github.com/orcher-io/sdk-py/issues/161)) ([1d3dcc0](https://github.com/orcher-io/sdk-py/commit/1d3dcc0952ab7b17509669897d745c92bf09f4f3))
+
+
+### Bug Fixes
+
+* **workflow:** keep step ids of parallel branches on replay ([#159](https://github.com/orcher-io/sdk-py/issues/159)) ([b4b16de](https://github.com/orcher-io/sdk-py/commit/b4b16de0af21d7387d75fa4d0cad89cb319e041b))
+
+
+### Documentation
+
+* link the Discord server ([#158](https://github.com/orcher-io/sdk-py/issues/158)) ([7ab6922](https://github.com/orcher-io/sdk-py/commit/7ab692212d7655f61f87f8f6dbf36e018fa124d8))
+
 ## [0.6.0](https://github.com/orcher-io/sdk-py/compare/v0.5.5...v0.6.0) (2026-12-26)
 
 
