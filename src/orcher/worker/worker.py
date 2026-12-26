@@ -1159,23 +1159,28 @@ class Worker:
                 failure=workflow_failure(f"Unknown workflow type: {loaded.workflow_type}"),
             )
 
-        if held is not None:
-            # Every call that waits looks again for its outcome.
-            held.waits.wake()
-        elif (
+        # Held from here on, as sdk-core says, unless it ends now. An
+        # activation that answers an update is not: the engine journals the
+        # update where it puts the answer, so the code is replayed to apply it
+        # there.
+        holds = (
             live is not None
             and activation.hold
             and not loaded.updates
             and not loaded.context._verify
-        ):
-            # Held from here on, as sdk-core says, unless it ends now. An
-            # activation that answers an update is not: the engine journals
-            # the update where it puts the answer, so the code is replayed to
-            # apply it there.
+        )
+        if held is not None:
+            # Every call that waits looks again for its outcome.
+            held.waits.wake()
+        else:
+            # The code runs on a loop of its own, held or not, and is handed
+            # the history's outcomes one at a time, in the order the engine
+            # recorded them: see WorkflowContext._released_through.
             loaded.context._live = LiveWaits(
                 RunLoop(),  # type: ignore[abstract]  # it does no I/O
                 asyncio.get_running_loop(),
             )
+            loaded.context._released_through = 0
 
         run = await self._run_workflow(
             loaded.context,
@@ -1187,12 +1192,12 @@ class Worker:
             held=held,
         )
         if run.held is not None:
-            if run.failure is None and activation.hold and not run.held.task.done():
+            if run.failure is None and holds and not run.held.task.done():
                 if activation.resolutions:
                     run.held.last_sequence = max(r.sequence for r in activation.resolutions)
                 live.keep(run.held)  # type: ignore[union-attr]
             else:
-                run.held.evict()
+                run.held.evict(suspended=not holds)
         if run.failure is not None:
             return answer_activation(
                 activation_id,
