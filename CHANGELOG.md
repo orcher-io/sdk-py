@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/orcher-io/sdk-py/compare/v0.7.0...v0.7.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **worker:** no false warning when a run completes ([#162](https://github.com/orcher-io/sdk-py/issues/162)) ([9fb59c7](https://github.com/orcher-io/sdk-py/commit/9fb59c7b7c2d4361c235856aa6f87c2da7bf96b8))
+
 ## [0.7.0](https://github.com/orcher-io/sdk-py/compare/v0.6.0...v0.7.0) (2026-12-26)
 
 
