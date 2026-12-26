@@ -201,7 +201,6 @@ class TestWorkflowEnvironment:
                     stats=self._stats,
                     environment=self,
                     task_queue=options.task_queue or self._options.task_queue,
-                    version=_workflow_version(workflow_class),
                 )
                 self._contexts[workflow_id] = context
                 try:
@@ -794,7 +793,6 @@ class TestWorkflowContext:
         stats: TestEnvStats,
         environment: TestWorkflowEnvironment | None = None,
         task_queue: str = "test-queue",
-        version: str = "1.0",
     ) -> None:
         """Initialize the test context."""
         self._workflow_id = workflow_id
@@ -814,7 +812,6 @@ class TestWorkflowContext:
             namespace=self._env._options.namespace,
             attempt=1,
             started_at=time_controller.now(),
-            version=version,
         )
         # Seeded from the workflow id, so a test sees the same numbers each run.
         self._random = WorkflowRandom(zlib.crc32(workflow_id.encode("utf-8")))
@@ -862,11 +859,6 @@ class TestWorkflowContext:
     def info(self) -> WorkflowInfo:
         """Get workflow execution information."""
         return self._info
-
-    @property
-    def version(self) -> str:
-        """The workflow's version string, a metadata label only."""
-        return self._info.version
 
     @property
     def execution(self) -> WorkflowExecution:
@@ -1285,11 +1277,6 @@ def _workflow_type(workflow_class: Any) -> str:
     """The registered name of a ``@workflow`` function or class."""
     metadata = getattr(workflow_class, "__orcher_workflow__", None)
     return metadata.name if metadata else workflow_class.__name__
-
-
-def _workflow_version(workflow_class: Any) -> str:
-    metadata = getattr(workflow_class, "__orcher_workflow__", None)
-    return metadata.version if metadata else "1.0"
 
 
 def _registered_workflow(workflow: Any) -> Any:

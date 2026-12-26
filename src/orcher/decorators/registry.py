@@ -43,7 +43,6 @@ class WorkflowMetadata:
 
     Attributes:
         name: Unique name of the workflow.
-        version: Version string for the workflow.
         handler: The workflow function or class.
         handler_type: Whether this is a function or class-based handler.
         description: Optional description.
@@ -52,7 +51,6 @@ class WorkflowMetadata:
     """
 
     name: str
-    version: str
     handler: Callable[..., Any] | type[Any]
     handler_type: HandlerType = HandlerType.FUNCTION
     description: str = ""
@@ -81,10 +79,10 @@ class WorkflowMetadata:
     def __repr__(self) -> str:
         if self.is_function:
             name = getattr(self.handler, "__name__", str(self.handler))
-            return f"WorkflowMetadata(name={self.name!r}, version={self.version!r}, fn={name})"
+            return f"WorkflowMetadata(name={self.name!r}, fn={name})"
         else:
             cls_name = getattr(self.handler, "__name__", str(self.handler))
-            return f"WorkflowMetadata(name={self.name!r}, version={self.version!r}, cls={cls_name})"
+            return f"WorkflowMetadata(name={self.name!r}, cls={cls_name})"
 
 
 @dataclass

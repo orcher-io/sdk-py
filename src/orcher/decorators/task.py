@@ -83,7 +83,7 @@ def task(
         ...     return True
         >>>
         >>> # In a workflow, execute tasks:
-        >>> @workflow(name="payment-flow", version="1.0")
+        >>> @workflow(name="payment-flow")
         ... async def payment_flow(ctx: WorkflowContext, amount: int, token: str, email: str):
         ...     charge = await ctx.execute_task(charge_card, amount=amount, token=token)
         ...     await ctx.execute_task(send_receipt, email=email, charge_id=charge["charge_id"])

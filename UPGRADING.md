@@ -15,7 +15,18 @@ what to use in place of anything deprecated.
 To find what your code still uses, run its tests with
 `python -W error::DeprecationWarning`.
 
-## 0.6.1
+## 0.7.0
+
+`ctx.version` is removed, along with the `version` argument of `@workflow`
+and `WorkflowInfo.version`. The value was a label that always read "1.0.0",
+whatever the workflow declared, and it played no part in replay. The other
+Orcher SDKs have no such value.
+
+- Drop `version=` from `@workflow(...)`: passing it now raises `TypeError`.
+- To name the code release a worker runs, set the worker's `version_id`.
+- To change a workflow's code safely while runs are open, use `ctx.patched`.
+
+### Parallel branches
 
 Branches that run at the same time (`asyncio.gather`, tasks started with
 `asyncio.create_task`) now keep the same step ids on every replay, however

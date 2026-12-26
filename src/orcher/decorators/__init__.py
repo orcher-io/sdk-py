@@ -2,7 +2,7 @@
 
 Function-based workflows and tasks::
 
-    @workflow(name="my-workflow", version="1.0")
+    @workflow(name="my-workflow")
     async def my_workflow(ctx: WorkflowContext, input: dict) -> dict:
         result = await ctx.execute_task(my_task, value=input["value"])
         return {"result": result}

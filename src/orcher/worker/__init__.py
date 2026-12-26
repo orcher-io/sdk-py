@@ -13,7 +13,7 @@ Components:
 Example:
     >>> from orcher import Worker, workflow, task
     >>>
-    >>> @workflow(name="OrderWorkflow", version="1.0")
+    >>> @workflow(name="OrderWorkflow")
     >>> class OrderWorkflow:
     >>>     async def run(self, ctx, order_id: str) -> dict:
     >>>         return {"status": "completed"}

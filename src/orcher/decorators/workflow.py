@@ -29,7 +29,6 @@ class _WorkflowDecorator(Protocol):
 def workflow(
     *,
     name: str,
-    version: str = "1.0",
     description: str = "",
     cron_schedule: str | None = None,
 ) -> _WorkflowDecorator:
@@ -51,7 +50,6 @@ def workflow(
 
     Args:
         name: Unique name for the workflow. Used for identification.
-        version: Version string for the workflow. Defaults to "1.0".
         description: Optional description of the workflow.
         cron_schedule: Deprecated and ignored: a schedule is not part of a
             workflow's definition but of a start of it, so nothing sends this
@@ -68,7 +66,7 @@ def workflow(
     Example (function-based):
         >>> from orcher import workflow, WorkflowContext
         >>>
-        >>> @workflow(name="order-processing", version="1.0")
+        >>> @workflow(name="order-processing")
         ... async def process_order(ctx: WorkflowContext, order_id: str) -> dict:
         ...     result = await ctx.execute_task(process_payment, order_id=order_id)
         ...     return {"status": "completed", "result": result}
@@ -76,7 +74,7 @@ def workflow(
     Example (class-based):
         >>> from orcher import workflow, WorkflowContext
         >>>
-        >>> @workflow(name="order-processing", version="1.0")
+        >>> @workflow(name="order-processing")
         ... class OrderWorkflow:
         ...     async def run(self, ctx: WorkflowContext, order_id: str) -> dict:
         ...         result = await ctx.execute_task(process_payment, order_id=order_id)
@@ -125,7 +123,6 @@ def workflow(
 
             metadata = WorkflowMetadata(
                 name=name,
-                version=version,
                 handler=cls,
                 handler_type=HandlerType.CLASS,
                 description=description,
@@ -139,7 +136,6 @@ def workflow(
             # Attach metadata to the class for introspection
             cls.__orcher_workflow__ = metadata
             cls.__orcher_workflow_name__ = name
-            cls.__orcher_workflow_version__ = version
             cls.__orcher_cron_schedule__ = cron_schedule
 
             return cls
@@ -156,7 +152,6 @@ def workflow(
 
             metadata = WorkflowMetadata(
                 name=name,
-                version=version,
                 handler=fn,
                 handler_type=HandlerType.FUNCTION,
                 description=description,
@@ -169,7 +164,6 @@ def workflow(
             # Attach metadata to the function for introspection
             fn.__orcher_workflow__ = metadata  # type: ignore
             fn.__orcher_workflow_name__ = name  # type: ignore
-            fn.__orcher_workflow_version__ = version  # type: ignore
             fn.__orcher_cron_schedule__ = cron_schedule  # type: ignore
 
             @functools.wraps(fn)
@@ -179,7 +173,6 @@ def workflow(
             # The wrapper is what callers hold, so it carries the same metadata.
             wrapper.__orcher_workflow__ = metadata  # type: ignore
             wrapper.__orcher_workflow_name__ = name  # type: ignore
-            wrapper.__orcher_workflow_version__ = version  # type: ignore
             wrapper.__orcher_cron_schedule__ = cron_schedule  # type: ignore
 
             return wrapper

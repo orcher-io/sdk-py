@@ -24,7 +24,6 @@ class WorkflowInfo:
         namespace: The namespace of the workflow.
         attempt: Current attempt number (1-based).
         started_at: When this execution started.
-        version: Version label of the workflow (metadata only).
     """
 
     workflow_id: str
@@ -34,4 +33,3 @@ class WorkflowInfo:
     namespace: str
     attempt: int
     started_at: datetime
-    version: str = "1.0.0"

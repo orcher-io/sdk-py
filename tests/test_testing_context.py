@@ -47,14 +47,13 @@ async def test_get_state_answers_its_default_for_a_missing_key() -> None:
 async def test_info_random_and_time_are_the_workflows() -> None:
     start = datetime(2026, 1, 1, 9, 0)
 
-    @workflow(name="introspective", version="2.1")
+    @workflow(name="introspective")
     async def introspective(ctx: WorkflowContext) -> dict[str, Any]:
         before = ctx.time.now()
         await ctx.sleep(timedelta(minutes=5))
         return {
             "id": ctx.info.workflow_id,
             "type": ctx.info.workflow_type,
-            "version": ctx.version,
             "namespace": ctx.info.namespace,
             "run_id": ctx.execution.run_id,
             "replaying": ctx.is_replaying,
@@ -69,7 +68,7 @@ async def test_info_random_and_time_are_the_workflows() -> None:
         introspective, None, started("intro-1")
     )
 
-    assert (first["id"], first["type"], first["version"]) == ("intro-1", "introspective", "2.1")
+    assert (first["id"], first["type"]) == ("intro-1", "introspective")
     assert first["namespace"] == "tests"
     assert first["run_id"]
     assert first["replaying"] is False
