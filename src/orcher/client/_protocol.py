@@ -129,14 +129,19 @@ _STATUSES = {
     pb.WORKFLOW_STATUS_TERMINATED: WorkflowStatus.TERMINATED,
     pb.WORKFLOW_STATUS_TIMED_OUT: WorkflowStatus.TIMED_OUT,
     pb.WORKFLOW_STATUS_RESTARTED_FRESH: WorkflowStatus.RESTARTED_FRESH,
+    pb.WORKFLOW_STATUS_RESET: WorkflowStatus.RESET,
+    pb.WORKFLOW_STATUS_PENDING: WorkflowStatus.PENDING,
+    pb.WORKFLOW_STATUS_UNKNOWN: WorkflowStatus.UNKNOWN,
 }
 
 _STATUS_VALUES = {status: value for value, status in _STATUSES.items()}
 
 
 def status(value: int) -> WorkflowStatus:
-    """A protocol status; an unknown one reads as running."""
-    return _STATUSES.get(value, WorkflowStatus.RUNNING)
+    """A protocol status; one this version does not know reads as unknown,
+    never as running, so a caller waiting for a run to leave ``RUNNING`` is
+    not kept waiting on a run that ended."""
+    return _STATUSES.get(value, WorkflowStatus.UNKNOWN)
 
 
 def status_value(status: WorkflowStatus) -> int:

@@ -44,6 +44,9 @@ class WorkflowStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     WORKFLOW_STATUS_TERMINATED: _ClassVar[WorkflowStatus]
     WORKFLOW_STATUS_TIMED_OUT: _ClassVar[WorkflowStatus]
     WORKFLOW_STATUS_RESTARTED_FRESH: _ClassVar[WorkflowStatus]
+    WORKFLOW_STATUS_RESET: _ClassVar[WorkflowStatus]
+    WORKFLOW_STATUS_PENDING: _ClassVar[WorkflowStatus]
+    WORKFLOW_STATUS_UNKNOWN: _ClassVar[WorkflowStatus]
 
 class IdReusePolicy(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
@@ -91,6 +94,9 @@ WORKFLOW_STATUS_CANCELLED: WorkflowStatus
 WORKFLOW_STATUS_TERMINATED: WorkflowStatus
 WORKFLOW_STATUS_TIMED_OUT: WorkflowStatus
 WORKFLOW_STATUS_RESTARTED_FRESH: WorkflowStatus
+WORKFLOW_STATUS_RESET: WorkflowStatus
+WORKFLOW_STATUS_PENDING: WorkflowStatus
+WORKFLOW_STATUS_UNKNOWN: WorkflowStatus
 ID_REUSE_POLICY_UNSPECIFIED: IdReusePolicy
 ID_REUSE_POLICY_ALLOW_DUPLICATE: IdReusePolicy
 ID_REUSE_POLICY_ALLOW_DUPLICATE_FAILED_ONLY: IdReusePolicy
@@ -537,7 +543,7 @@ class StreamChunkRead(_message.Message):
     def __init__(self, offset: _Optional[int] = ..., data: _Optional[bytes] = ..., attempt: _Optional[int] = ..., task_id: _Optional[str] = ..., operation_id: _Optional[str] = ..., written_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 class Namespace(_message.Message):
-    __slots__ = ["name", "status", "description", "owner_email", "retention_period_days", "data", "created_at", "updated_at"]
+    __slots__ = ["name", "status", "description", "owner_email", "retention_period_days", "data", "created_at", "updated_at", "retention_days"]
     class DataEntry(_message.Message):
         __slots__ = ["key", "value"]
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -553,6 +559,7 @@ class Namespace(_message.Message):
     DATA_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
+    RETENTION_DAYS_FIELD_NUMBER: _ClassVar[int]
     name: str
     status: str
     description: str
@@ -561,19 +568,22 @@ class Namespace(_message.Message):
     data: _containers.ScalarMap[str, str]
     created_at: _timestamp_pb2.Timestamp
     updated_at: _timestamp_pb2.Timestamp
-    def __init__(self, name: _Optional[str] = ..., status: _Optional[str] = ..., description: _Optional[str] = ..., owner_email: _Optional[str] = ..., retention_period_days: _Optional[int] = ..., data: _Optional[_Mapping[str, str]] = ..., created_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    retention_days: int
+    def __init__(self, name: _Optional[str] = ..., status: _Optional[str] = ..., description: _Optional[str] = ..., owner_email: _Optional[str] = ..., retention_period_days: _Optional[int] = ..., data: _Optional[_Mapping[str, str]] = ..., created_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., retention_days: _Optional[int] = ...) -> None: ...
 
 class CreateNamespace(_message.Message):
-    __slots__ = ["name", "description", "retention_period_days", "owner_email"]
+    __slots__ = ["name", "description", "retention_period_days", "owner_email", "retention_days"]
     NAME_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     RETENTION_PERIOD_DAYS_FIELD_NUMBER: _ClassVar[int]
     OWNER_EMAIL_FIELD_NUMBER: _ClassVar[int]
+    RETENTION_DAYS_FIELD_NUMBER: _ClassVar[int]
     name: str
     description: str
     retention_period_days: int
     owner_email: str
-    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., retention_period_days: _Optional[int] = ..., owner_email: _Optional[str] = ...) -> None: ...
+    retention_days: int
+    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., retention_period_days: _Optional[int] = ..., owner_email: _Optional[str] = ..., retention_days: _Optional[int] = ...) -> None: ...
 
 class GetNamespace(_message.Message):
     __slots__ = ["name"]
@@ -598,16 +608,18 @@ class NamespacePage(_message.Message):
     def __init__(self, namespaces: _Optional[_Iterable[_Union[Namespace, _Mapping]]] = ..., total: _Optional[int] = ...) -> None: ...
 
 class UpdateNamespace(_message.Message):
-    __slots__ = ["name", "description", "owner_email", "retention_period_days"]
+    __slots__ = ["name", "description", "owner_email", "retention_period_days", "retention_days"]
     NAME_FIELD_NUMBER: _ClassVar[int]
     DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     OWNER_EMAIL_FIELD_NUMBER: _ClassVar[int]
     RETENTION_PERIOD_DAYS_FIELD_NUMBER: _ClassVar[int]
+    RETENTION_DAYS_FIELD_NUMBER: _ClassVar[int]
     name: str
     description: str
     owner_email: str
     retention_period_days: int
-    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., owner_email: _Optional[str] = ..., retention_period_days: _Optional[int] = ...) -> None: ...
+    retention_days: int
+    def __init__(self, name: _Optional[str] = ..., description: _Optional[str] = ..., owner_email: _Optional[str] = ..., retention_period_days: _Optional[int] = ..., retention_days: _Optional[int] = ...) -> None: ...
 
 class DeprecateNamespace(_message.Message):
     __slots__ = ["name"]
