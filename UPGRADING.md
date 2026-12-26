@@ -15,7 +15,7 @@ what to use in place of anything deprecated.
 To find what your code still uses, run its tests with
 `python -W error::DeprecationWarning`.
 
-## 0.6.1
+### Parallel branches
 
 Branches that run at the same time (`asyncio.gather`, tasks started with
 `asyncio.create_task`) now keep the same step ids on every replay, however
