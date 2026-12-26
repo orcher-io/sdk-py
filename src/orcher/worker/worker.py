@@ -412,7 +412,7 @@ class Worker:
     Example:
         >>> from orcher import Worker, workflow, task
         >>>
-        >>> @workflow(name="OrderWorkflow", version="1.0")
+        >>> @workflow(name="OrderWorkflow")
         ... async def order_workflow(ctx: WorkflowContext, order_id: str) -> dict:
         ...     charge = await ctx.execute_task(charge_card, amount=100)
         ...     return {"status": "completed", "charge": charge}

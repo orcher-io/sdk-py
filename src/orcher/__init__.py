@@ -16,7 +16,7 @@ Example:
     ... async def greet(ctx: TaskContext, name: str) -> str:
     ...     return f"Hello, {name}!"
     >>>
-    >>> @workflow(name="greeting-workflow", version="1.0")
+    >>> @workflow(name="greeting-workflow")
     ... async def greeting_workflow(ctx: WorkflowContext, name: str) -> str:
     ...     result = await ctx.execute_task(greet, name=name)
     ...     return result

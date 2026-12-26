@@ -392,7 +392,7 @@ class TestTestWorkflowEnvironment:
     async def test_execute_simple_workflow(self) -> None:
         """Test executing a simple workflow."""
 
-        @workflow(name="TestSimpleWorkflow", version="1.0")
+        @workflow(name="TestSimpleWorkflow")
         class TestSimpleWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> dict[str, Any]:
                 return {"result": input_data.get("value", 0) * 2}
@@ -410,7 +410,7 @@ class TestTestWorkflowEnvironment:
     async def test_execute_workflow_with_mocked_task(self) -> None:
         """Test workflow that calls a mocked task."""
 
-        @workflow(name="TestTaskWorkflow", version="1.0")
+        @workflow(name="TestTaskWorkflow")
         class TestTaskWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> dict[str, Any]:
                 task_result = await ctx.execute_task("fetch_data", input_data)
@@ -428,7 +428,7 @@ class TestTestWorkflowEnvironment:
     async def test_workflow_failure(self) -> None:
         """Test workflow that fails."""
 
-        @workflow(name="TestFailingWorkflow", version="1.0")
+        @workflow(name="TestFailingWorkflow")
         class TestFailingWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> dict[str, Any]:
                 raise ValueError("Workflow failed!")
@@ -442,7 +442,7 @@ class TestTestWorkflowEnvironment:
     async def test_assert_workflow_completed(self) -> None:
         """Test assert_workflow_completed."""
 
-        @workflow(name="TestCompletedWorkflow", version="1.0")
+        @workflow(name="TestCompletedWorkflow")
         class TestCompletedWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> str:
                 return "done"
@@ -459,7 +459,7 @@ class TestTestWorkflowEnvironment:
     async def test_assert_workflow_failed(self) -> None:
         """Test assert_workflow_failed."""
 
-        @workflow(name="TestFailedWorkflow", version="1.0")
+        @workflow(name="TestFailedWorkflow")
         class TestFailedWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> str:
                 raise RuntimeError("Expected failure")
@@ -478,7 +478,7 @@ class TestTestWorkflowEnvironment:
     async def test_assert_task_called_with(self) -> None:
         """Test assert_task_called_with."""
 
-        @workflow(name="TestAssertWorkflow", version="1.0")
+        @workflow(name="TestAssertWorkflow")
         class TestAssertWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> dict[str, Any]:
                 await ctx.execute_task("process", {"id": 123})
@@ -495,7 +495,7 @@ class TestTestWorkflowEnvironment:
     async def test_assert_task_not_called(self) -> None:
         """Test assert_task_not_called."""
 
-        @workflow(name="TestNoCallWorkflow", version="1.0")
+        @workflow(name="TestNoCallWorkflow")
         class TestNoCallWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> dict[str, Any]:
                 return {"skipped": True}
@@ -560,7 +560,7 @@ class TestExecutionTrace:
     async def test_trace_captured(self) -> None:
         """Test that execution trace is captured."""
 
-        @workflow(name="TestTracedWorkflow", version="1.0")
+        @workflow(name="TestTracedWorkflow")
         class TestTracedWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> str:
                 return "result"
@@ -581,7 +581,7 @@ class TestExecutionTrace:
     async def test_trace_includes_tasks(self) -> None:
         """Test that trace includes task executions."""
 
-        @workflow(name="TestTraceTasksWorkflow", version="1.0")
+        @workflow(name="TestTraceTasksWorkflow")
         class TestTraceTasksWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> dict[str, Any]:
                 r1 = await ctx.execute_task("task1", {"a": 1})
@@ -606,7 +606,7 @@ class TestExecutionTrace:
     async def test_workflow_state(self) -> None:
         """Test workflow state tracking."""
 
-        @workflow(name="TestStateWorkflow", version="1.0")
+        @workflow(name="TestStateWorkflow")
         class TestStateWorkflow:
             async def run(self, ctx: WorkflowContext, **input_data: Any) -> dict[str, Any]:
                 ctx.set_state("counter", 0)

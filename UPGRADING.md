@@ -32,6 +32,17 @@ A run started before this release with two or more steps in each of several
 branches at once may not replay under it, if its results came back in another
 order from the calls. Such a run was already affected by the bug above.
 
+## 0.7.0
+
+`ctx.version` is removed, along with the `version` argument of `@workflow`
+and `WorkflowInfo.version`. The value was a label that always read "1.0.0",
+whatever the workflow declared, and it played no part in replay. The other
+Orcher SDKs have no such value.
+
+- Drop `version=` from `@workflow(...)`: passing it now raises `TypeError`.
+- To name the code release a worker runs, set the worker's `version_id`.
+- To change a workflow's code safely while runs are open, use `ctx.patched`.
+
 ## 0.6.0
 
 The Python SDK now uses the names the other Orcher SDKs use. Each old name

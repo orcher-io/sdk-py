@@ -20,7 +20,7 @@ class TestWorkflowDecorator:
         from orcher import WorkflowContext, workflow
         from orcher.decorators import GlobalRegistry
 
-        @workflow(name="test-workflow", version="1.0")
+        @workflow(name="test-workflow")
         class TestWorkflow:
             async def run(self, ctx: WorkflowContext) -> str:
                 return "done"
@@ -31,7 +31,6 @@ class TestWorkflowDecorator:
         metadata = registry.get_workflow("test-workflow")
         assert metadata is not None
         assert metadata.name == "test-workflow"
-        assert metadata.version == "1.0"
         assert metadata.cls is TestWorkflow
 
     def test_workflow_with_description(self) -> None:
@@ -89,14 +88,13 @@ class TestWorkflowDecorator:
         """Test that workflow metadata is attached to class."""
         from orcher import WorkflowContext, workflow
 
-        @workflow(name="attached-workflow", version="2.0")
+        @workflow(name="attached-workflow")
         class AttachedWorkflow:
             async def run(self, ctx: WorkflowContext) -> None:
                 pass
 
         assert hasattr(AttachedWorkflow, "__orcher_workflow__")
         assert AttachedWorkflow.__orcher_workflow_name__ == "attached-workflow"
-        assert AttachedWorkflow.__orcher_workflow_version__ == "2.0"
 
     def test_workflow_with_parameters(self) -> None:
         """Test workflow with input parameters."""

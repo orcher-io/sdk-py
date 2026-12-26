@@ -331,7 +331,7 @@ class TestWorkerWithHandlers:
     def test_service_loads_workflows(self) -> None:
         """Test that Worker loads workflows from GlobalRegistry."""
 
-        @workflow(name="TestWorkflow", version="1.0")
+        @workflow(name="TestWorkflow")
         class TestWorkflow:
             async def run(self, ctx: WorkflowContext) -> str:
                 return "done"

@@ -196,7 +196,7 @@ def _metadata(name: str, code: Callable[..., Any] | type) -> Any:
     if isinstance(code, type):
         raise TypeError(f"{code.__name__} is a class; decorate it with @workflow to replay it")
     return WorkflowMetadata(
-        name=name, version="1.0.0", handler=code, handler_type=HandlerType.FUNCTION
+        name=name, handler=code, handler_type=HandlerType.FUNCTION
     )
 
 

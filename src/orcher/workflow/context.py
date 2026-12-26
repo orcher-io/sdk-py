@@ -182,7 +182,7 @@ class WorkflowContext:
     - I/O operations (use `execute()` or `execute_task()`)
 
     Example:
-        >>> @workflow(name="order-workflow", version="1.0")
+        >>> @workflow(name="order-workflow")
         ... async def order_workflow(ctx: WorkflowContext, order_id: str) -> dict:
         ...     # Execute a registered task (distributed)
         ...     charge = await ctx.execute_task(charge_card, amount=100, token="tok_xxx")
@@ -357,18 +357,6 @@ class WorkflowContext:
     def info(self) -> WorkflowInfo:
         """Get workflow execution information."""
         return self._info
-
-    @property
-    def version(self) -> str:
-        """The workflow's version string, a metadata label only.
-
-        This is a plain identifier used for metrics and inventory. It is not a
-        replay-safety mechanism: the engine does not gate or route replay by
-        version. To change workflow logic safely, guard the change with
-        `patched`, run the new code under a new workflow name side by side, or
-        reset the execution. Do not branch on this value during replay.
-        """
-        return self._info.version
 
     @property
     def execution(self) -> WorkflowExecution:
