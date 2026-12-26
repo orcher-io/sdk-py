@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.0](https://github.com/orcher-io/sdk-py/compare/v0.5.5...v0.6.0) (2026-12-26)
+
+
+### Features
+
+* **encryption:** let clients and workers reject unencrypted payloads ([#152](https://github.com/orcher-io/sdk-py/issues/152)) ([a6232a0](https://github.com/orcher-io/sdk-py/commit/a6232a0398fa95d2b4c1f927cc524f27075555da))
+* use the names the other SDKs use ([#155](https://github.com/orcher-io/sdk-py/issues/155)) ([29296b7](https://github.com/orcher-io/sdk-py/commit/29296b7434df44364ecd104f699ba5ea4f671510))
+* **worker:** let a worker choose the stream transport ([#150](https://github.com/orcher-io/sdk-py/issues/150)) ([ff2f80d](https://github.com/orcher-io/sdk-py/commit/ff2f80de1d4aadba9998721e150b108e21b71e30))
+
+
+### Bug Fixes
+
+* **client:** report sdk-core's error codes and retry hint, as Go and Java do ([#156](https://github.com/orcher-io/sdk-py/issues/156)) ([0e4f03d](https://github.com/orcher-io/sdk-py/commit/0e4f03dc846458bc217c87aeea3511cd0e1b2554))
+* **converter:** describe a payload that doesn't fit its type by the type alone ([#153](https://github.com/orcher-io/sdk-py/issues/153)) ([1e933bf](https://github.com/orcher-io/sdk-py/commit/1e933bff0338e04f98f1b9e0b22944a9d895c5e7))
+
 ## [0.5.5](https://github.com/orcher-io/sdk-py/compare/v0.5.4...v0.5.5) (2026-12-24)
 
 
