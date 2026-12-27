@@ -101,7 +101,7 @@ async def test_namespaces_are_created_read_and_listed() -> None:
     assert [n.name for n in await client.list_namespaces()] == ["orders", "b"]
 
     create = connection.calls[0].create_namespace
-    assert (create.name, create.retention_period_days, create.description) == ("orders", 7, "d")
+    assert (create.name, create.retention_days, create.description) == ("orders", 7, "d")
     assert connection.calls[1].get_namespace.name == "orders"
     assert connection.calls[2].list_namespaces.page_size == 100
 
@@ -114,14 +114,31 @@ async def test_namespaces_are_updated_deprecated_and_deleted() -> None:
     await client.delete_namespace("orders")
 
     update = connection.calls[0].update_namespace
-    assert (update.name, update.description, update.retention_period_days) == ("orders", "new", 0)
+    assert (update.name, update.description) == ("orders", "new")
+    assert not update.HasField("retention_days")
     assert connection.calls[1].deprecate_namespace.name == "orders"
     assert connection.calls[2].delete_namespace.name == "orders"
 
 
-async def test_a_namespace_retention_must_be_positive() -> None:
+async def test_a_namespace_retention_of_0_follows_the_engine() -> None:
+    connection = FakeConnection(
+        pb.ClientAnswer(namespace=_namespace()), pb.ClientAnswer(namespace=_namespace())
+    )
+    client = client_on(connection)
+    await client.create_namespace("orders")
+    await client.update_namespace("orders", retention_days=0)
+
+    assert not connection.calls[0].create_namespace.HasField("retention_days")
+    update = connection.calls[1].update_namespace
+    assert update.HasField("retention_days") and update.retention_days == 0
+
+
+async def test_a_namespace_retention_must_not_be_negative() -> None:
+    client = client_on(FakeConnection())
     with pytest.raises(ValueError):
-        await client_on(FakeConnection()).update_namespace("orders", retention_days=0)
+        await client.create_namespace("orders", -1)
+    with pytest.raises(ValueError):
+        await client.update_namespace("orders", retention_days=-1)
 
 
 def test_statuses_from_sdk_core_0_29() -> None:

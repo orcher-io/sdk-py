@@ -321,7 +321,7 @@ class Client:
     async def create_namespace(
         self,
         name: str,
-        retention_days: int,
+        retention_days: int = 0,
         *,
         description: str = "",
         owner_email: str = "",
@@ -331,16 +331,20 @@ class Client:
 
         Args:
             name: The namespace's name.
-            retention_days: How many days a finished workflow's history is kept.
+            retention_days: How many days a finished workflow's history is
+                kept. 0, the default, follows the engine's own period.
             description: What the namespace is for.
             owner_email: Who owns it.
         """
+        if retention_days < 0:
+            raise ValueError("retention_days must not be negative")
         create = pb.CreateNamespace(
             name=name,
-            retention_period_days=retention_days,
             description=description,
             owner_email=owner_email,
         )
+        if retention_days > 0:
+            create.retention_days = retention_days
         answer = await self._call(pb.ClientCall(create_namespace=create))
         return _protocol.namespace(answer.namespace)
 
@@ -363,15 +367,20 @@ class Client:
         owner_email: str | None = None,
         retention_days: int | None = None,
     ) -> Namespace:
-        """Change a namespace. What is left out stays as it is."""
-        if retention_days is not None and retention_days <= 0:
-            raise ValueError("retention_days must be positive")
+        """Change a namespace. What is left out stays as it is.
+
+        A ``retention_days`` of 0 makes the namespace follow the engine's own
+        period again.
+        """
+        if retention_days is not None and retention_days < 0:
+            raise ValueError("retention_days must not be negative")
         update = pb.UpdateNamespace(
             name=name,
             description=description or "",
             owner_email=owner_email or "",
-            retention_period_days=retention_days or 0,
         )
+        if retention_days is not None:
+            update.retention_days = retention_days
         answer = await self._call(pb.ClientCall(update_namespace=update))
         return _protocol.namespace(answer.namespace)
 
