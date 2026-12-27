@@ -46,21 +46,47 @@ jobs:
       - run: pip install ruff==0.16.9
       - run: ruff check .
 
-  # The oldest and the newest supported Python, on Linux x86_64 and macOS arm64.
+  # Whether the Mac jobs below run. GitHub runs few Mac jobs at a time, so a
+  # pull request waits for one only when it changes how the native module is
+  # built or loaded. A release pull request always does, and so does a run
+  # started by hand, which is how a release branch gets its CI.
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.scope.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+        run: |
+          if [ -n "$BASE" ] && [[ $HEAD_BRANCH != release-please--* ]] && git diff --quiet "$BASE...HEAD" -- \
+            native .cargo Cargo.toml pyproject.toml \
+            src/orcher/core/native.py .github/workflows/ci.yml; then
+            echo "mac=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The oldest and the newest supported Python, on Linux x86_64.
   test:
-    name: test (${{ matrix.os }}, python ${{ matrix.python }})
+    name: test (ubuntu-latest, python ${{ matrix.python }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
         python: ["3.11", "3.14"]
-    runs-on: ${{ matrix.os }}
-    steps:
+    runs-on: ubuntu-latest
+    env:
+      PYTHON_VERSION: ${{ matrix.python }}
+    steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: python
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ env.PYTHON_VERSION }}
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
@@ -102,6 +128,28 @@ jobs:
         # Python: the extension-module feature, which leaves libpython
         # unlinked, is only turned on by maturin.
         run: PYO3_PYTHON="$VIRTUAL_ENV/bin/python" cargo test
+
+  # The same steps on macOS arm64. Main's rules require both checks by name, and
+  # a skipped job counts as passed there, but a skipped matrix would never
+  # report these names: hence two jobs. They are skipped only when the scope
+  # job says so, not when it fails.
+  test-mac-oldest:
+    name: test (macos-latest, python 3.11)
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.mac != 'false' }}
+    runs-on: macos-latest
+    env:
+      PYTHON_VERSION: "3.11"
+    steps: *test-steps
+
+  test-mac-newest:
+    name: test (macos-latest, python 3.14)
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.mac != 'false' }}
+    runs-on: macos-latest
+    env:
+      PYTHON_VERSION: "3.14"
+    steps: *test-steps
 
   # Builds the sdist, builds a wheel from that sdist the way pip would for a
   # platform with no prebuilt wheel, checks both render on PyPI, and installs
