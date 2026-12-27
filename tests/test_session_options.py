@@ -2,17 +2,13 @@
 
 The worker host (sdk-core) hosts sessions: it holds a slot for each open
 session, ends one past its execution timeout, and closes them all when the
-worker stops. How many slots it has is the worker's ``max_sessions``. A
-session's ``max_concurrent_tasks`` and ``heartbeat_interval`` are read by
-nothing, and warn when set.
+worker stops. How many slots it has is the worker's ``max_sessions``.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import warnings
-from datetime import timedelta
 from unittest import mock
 
 import pytest
@@ -64,19 +60,7 @@ def test_the_native_host_accepts_max_sessions() -> None:
         native.WorkerHost.start(json.dumps(config), "{}")
 
 
-def test_default_session_options_do_not_warn() -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
-        SessionOptions(
-            creation_timeout=timedelta(seconds=5), execution_timeout=timedelta(minutes=5)
-        )
-
-
-@pytest.mark.parametrize(
-    "options",
-    [{"max_concurrent_tasks": 4}, {"heartbeat_interval": timedelta(seconds=1)}],
-)
-def test_session_options_nothing_reads_say_so(options: dict[str, object]) -> None:
-    (option,) = options
-    with pytest.warns(DeprecationWarning, match=f"SessionOptions.{option}.*no effect"):
-        SessionOptions(**options)  # type: ignore[arg-type]
+@pytest.mark.parametrize("option", ["max_concurrent_tasks", "heartbeat_interval"])
+def test_session_options_nothing_reads_are_gone(option: str) -> None:
+    with pytest.raises(TypeError, match=option):
+        SessionOptions(**{option: 1})
