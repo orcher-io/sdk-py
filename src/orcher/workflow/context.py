@@ -1123,8 +1123,6 @@ class WorkflowContext:
             session_id=session_id,
             creation_timeout_ms=int(options.creation_timeout.total_seconds() * 1000),
             execution_timeout_ms=int(options.execution_timeout.total_seconds() * 1000),
-            max_concurrent_tasks=options.max_concurrent_tasks,
-            heartbeat_interval_ms=int(options.heartbeat_interval.total_seconds() * 1000),
         )
 
         import json as _json
@@ -1134,8 +1132,6 @@ class WorkflowContext:
                 "session_id": input_data.session_id,
                 "creation_timeout_ms": input_data.creation_timeout_ms,
                 "execution_timeout_ms": input_data.execution_timeout_ms,
-                "max_concurrent_tasks": input_data.max_concurrent_tasks,
-                "heartbeat_interval_ms": input_data.heartbeat_interval_ms,
             }
         ).encode("utf-8")
 

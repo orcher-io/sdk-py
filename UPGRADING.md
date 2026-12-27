@@ -15,6 +15,14 @@ what to use in place of anything deprecated.
 To find what your code still uses, run its tests with
 `python -W error::DeprecationWarning`.
 
+## Unreleased
+
+`SessionOptions.max_concurrent_tasks` and `SessionOptions.heartbeat_interval`
+are removed. They were deprecated and did nothing: a worker's sessions share
+one session queue, so a per-session limit can't be kept, and sessions send no
+heartbeats. Remove them where you pass them. How many sessions a worker hosts
+is the worker's `max_sessions`.
+
 ## 0.7.0
 
 `ctx.version` is removed, along with the `version` argument of `@workflow`
