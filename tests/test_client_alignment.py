@@ -122,3 +122,23 @@ async def test_namespaces_are_updated_deprecated_and_deleted() -> None:
 async def test_a_namespace_retention_must_be_positive() -> None:
     with pytest.raises(ValueError):
         await client_on(FakeConnection()).update_namespace("orders", retention_days=0)
+
+
+def test_statuses_from_sdk_core_0_29() -> None:
+    """A reset run reads as reset and terminal, a run not yet started as
+    pending, and a status this version does not know as unknown, never as
+    running."""
+    from orcher._proto import client_pb2 as pb
+    from orcher.client import _protocol
+    from orcher.types import WorkflowStatus
+
+    assert _protocol.status(pb.WORKFLOW_STATUS_RESET) is WorkflowStatus.RESET
+    assert WorkflowStatus.RESET.is_terminal()
+    pending = _protocol.status(pb.WORKFLOW_STATUS_PENDING)
+    assert pending is WorkflowStatus.PENDING
+    assert not pending.is_terminal() and not pending.is_running()
+    unknown = _protocol.status(999)
+    assert unknown is WorkflowStatus.UNKNOWN
+    assert not unknown.is_terminal() and not unknown.is_running()
+    for status in WorkflowStatus:
+        assert _protocol.status(_protocol.status_value(status)) is status

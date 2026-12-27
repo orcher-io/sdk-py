@@ -12,49 +12,97 @@ _sym_db = _symbol_database.Default()
 
 
 from google.protobuf import duration_pb2 as google_dot_protobuf_dot_duration__pb2
+from google.protobuf import timestamp_pb2 as google_dot_protobuf_dot_timestamp__pb2
 from . import kernel_pb2 as kernel__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\nhost.proto\x12\x0eorcher.host.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x0ckernel.proto\"\xc9\x03\n\x0eTaskAssignment\x12\r\n\x05token\x18\x01 \x01(\x0c\x12\x0f\n\x07task_id\x18\x02 \x01(\t\x12\x11\n\ttask_type\x18\x03 \x01(\t\x12%\n\x03run\x18\x04 \x01(\x0b\x32\x18.orcher.kernel.v1.RunRef\x12(\n\x05input\x18\x05 \x03(\x0b\x32\x19.orcher.kernel.v1.Payload\x12\x0f\n\x07\x61ttempt\x18\x06 \x01(\r\x12\x32\n\x0f\x61ttempt_timeout\x18\x07 \x01(\x0b\x32\x19.google.protobuf.Duration\x12\x34\n\x11heartbeat_timeout\x18\x08 \x01(\x0b\x32\x19.google.protobuf.Duration\x12<\n\x07headers\x18\t \x03(\x0b\x32+.orcher.host.v1.TaskAssignment.HeadersEntry\x12/\n\nrate_limit\x18\n \x01(\x0b\x32\x1b.orcher.kernel.v1.RateLimit\x1aI\n\x0cHeadersEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12(\n\x05value\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload:\x02\x38\x01\"J\n\rTaskHeartbeat\x12\r\n\x05token\x18\x01 \x01(\x0c\x12*\n\x07\x64\x65tails\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\"+\n\x0fHeartbeatAnswer\x12\x18\n\x10\x63\x61ncel_requested\x18\x01 \x01(\x08\"\xfd\x01\n\x0bTaskOutcome\x12\r\n\x05token\x18\x01 \x01(\x0c\x12*\n\x05value\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.PayloadH\x00\x12,\n\x07\x66\x61ilure\x18\x03 \x01(\x0b\x32\x19.orcher.kernel.v1.FailureH\x00\x12\x1c\n\x14rate_limit_used_cost\x18\x04 \x01(\x04\x12\x33\n\x10rate_limited_for\x18\x05 \x01(\x0b\x32\x19.google.protobuf.Duration\x12(\n\x05usage\x18\x06 \x01(\x0b\x32\x19.orcher.host.v1.TaskUsageB\x08\n\x06result\"\x92\x01\n\tTaskUsage\x12\x14\n\x0cinput_tokens\x18\x01 \x01(\x04\x12\x15\n\routput_tokens\x18\x02 \x01(\x04\x12\x15\n\rfinish_reason\x18\x03 \x01(\t\x12\x1a\n\x0e\x63ost_micro_usd\x18\x04 \x01(\x04\x42\x02\x18\x01\x12\x13\n\x0b\x63ost_micros\x18\x05 \x01(\x04\x12\x10\n\x08\x63urrency\x18\x06 \x01(\t\"\x99\x01\n\x0cStreamAppend\x12\x14\n\ntask_token\x18\x01 \x01(\x0cH\x00\x12<\n\x0f\x61\x63tor_operation\x18\x02 \x01(\x0b\x32!.orcher.host.v1.ActorOperationRefH\x00\x12+\n\x06\x63hunks\x18\x03 \x03(\x0b\x32\x1b.orcher.host.v1.StreamChunkB\x08\n\x06writer\"?\n\x11\x41\x63torOperationRef\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\"F\n\x0bStreamChunk\x12\x0e\n\x06stream\x18\x01 \x01(\t\x12\'\n\x04\x64\x61ta\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\";\n\x0eStreamAppended\x12\x0f\n\x07offsets\x18\x01 \x03(\x04\x12\x18\n\x10\x63\x61ncel_requested\x18\x02 \x01(\x08\"\xb6\x02\n\x0e\x41\x63torOperation\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\x12\x12\n\nactor_name\x18\x03 \x01(\t\x12\x0b\n\x03key\x18\x04 \x01(\t\x12\x11\n\toperation\x18\x05 \x01(\t\x12*\n\x07payload\x18\x06 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\x12\'\n\x04mode\x18\x07 \x01(\x0e\x32\x19.orcher.host.v1.ActorMode\x12>\n\x08metadata\x18\x08 \x03(\x0b\x32,.orcher.host.v1.ActorOperation.MetadataEntry\x1a/\n\rMetadataEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\"\x9d\x01\n\x0b\x41\x63torResult\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\x12*\n\x05value\x18\x03 \x01(\x0b\x32\x19.orcher.kernel.v1.PayloadH\x00\x12,\n\x07\x66\x61ilure\x18\x04 \x01(\x0b\x32\x19.orcher.kernel.v1.FailureH\x00\x42\x08\n\x06result*X\n\tActorMode\x12\x1a\n\x16\x41\x43TOR_MODE_UNSPECIFIED\x10\x00\x12\x18\n\x14\x41\x43TOR_MODE_EXCLUSIVE\x10\x01\x12\x15\n\x11\x41\x43TOR_MODE_SHARED\x10\x02\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\nhost.proto\x12\x0eorcher.host.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x0ckernel.proto\"\xc9\x03\n\x0eTaskAssignment\x12\r\n\x05token\x18\x01 \x01(\x0c\x12\x0f\n\x07task_id\x18\x02 \x01(\t\x12\x11\n\ttask_type\x18\x03 \x01(\t\x12%\n\x03run\x18\x04 \x01(\x0b\x32\x18.orcher.kernel.v1.RunRef\x12(\n\x05input\x18\x05 \x03(\x0b\x32\x19.orcher.kernel.v1.Payload\x12\x0f\n\x07\x61ttempt\x18\x06 \x01(\r\x12\x32\n\x0f\x61ttempt_timeout\x18\x07 \x01(\x0b\x32\x19.google.protobuf.Duration\x12\x34\n\x11heartbeat_timeout\x18\x08 \x01(\x0b\x32\x19.google.protobuf.Duration\x12<\n\x07headers\x18\t \x03(\x0b\x32+.orcher.host.v1.TaskAssignment.HeadersEntry\x12/\n\nrate_limit\x18\n \x01(\x0b\x32\x1b.orcher.kernel.v1.RateLimit\x1aI\n\x0cHeadersEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12(\n\x05value\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload:\x02\x38\x01\"J\n\rTaskHeartbeat\x12\r\n\x05token\x18\x01 \x01(\x0c\x12*\n\x07\x64\x65tails\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\"+\n\x0fHeartbeatAnswer\x12\x18\n\x10\x63\x61ncel_requested\x18\x01 \x01(\x08\"\xfd\x01\n\x0bTaskOutcome\x12\r\n\x05token\x18\x01 \x01(\x0c\x12*\n\x05value\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.PayloadH\x00\x12,\n\x07\x66\x61ilure\x18\x03 \x01(\x0b\x32\x19.orcher.kernel.v1.FailureH\x00\x12\x1c\n\x14rate_limit_used_cost\x18\x04 \x01(\x04\x12\x33\n\x10rate_limited_for\x18\x05 \x01(\x0b\x32\x19.google.protobuf.Duration\x12(\n\x05usage\x18\x06 \x01(\x0b\x32\x19.orcher.host.v1.TaskUsageB\x08\n\x06result\"\x92\x01\n\tTaskUsage\x12\x14\n\x0cinput_tokens\x18\x01 \x01(\x04\x12\x15\n\routput_tokens\x18\x02 \x01(\x04\x12\x15\n\rfinish_reason\x18\x03 \x01(\t\x12\x1a\n\x0e\x63ost_micro_usd\x18\x04 \x01(\x04\x42\x02\x18\x01\x12\x13\n\x0b\x63ost_micros\x18\x05 \x01(\x04\x12\x10\n\x08\x63urrency\x18\x06 \x01(\t\"\x99\x01\n\x0cStreamAppend\x12\x14\n\ntask_token\x18\x01 \x01(\x0cH\x00\x12<\n\x0f\x61\x63tor_operation\x18\x02 \x01(\x0b\x32!.orcher.host.v1.ActorOperationRefH\x00\x12+\n\x06\x63hunks\x18\x03 \x03(\x0b\x32\x1b.orcher.host.v1.StreamChunkB\x08\n\x06writer\"?\n\x11\x41\x63torOperationRef\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\"F\n\x0bStreamChunk\x12\x0e\n\x06stream\x18\x01 \x01(\t\x12\'\n\x04\x64\x61ta\x18\x02 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\";\n\x0eStreamAppended\x12\x0f\n\x07offsets\x18\x01 \x03(\x04\x12\x18\n\x10\x63\x61ncel_requested\x18\x02 \x01(\x08\"\xb6\x02\n\x0e\x41\x63torOperation\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\x12\x12\n\nactor_name\x18\x03 \x01(\t\x12\x0b\n\x03key\x18\x04 \x01(\t\x12\x11\n\toperation\x18\x05 \x01(\t\x12*\n\x07payload\x18\x06 \x01(\x0b\x32\x19.orcher.kernel.v1.Payload\x12\'\n\x04mode\x18\x07 \x01(\x0e\x32\x19.orcher.host.v1.ActorMode\x12>\n\x08metadata\x18\x08 \x03(\x0b\x32,.orcher.host.v1.ActorOperation.MetadataEntry\x1a/\n\rMetadataEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01\"\x9d\x01\n\x0b\x41\x63torResult\x12\x14\n\x0coperation_id\x18\x01 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x02 \x01(\t\x12*\n\x05value\x18\x03 \x01(\x0b\x32\x19.orcher.kernel.v1.PayloadH\x00\x12,\n\x07\x66\x61ilure\x18\x04 \x01(\x0b\x32\x19.orcher.kernel.v1.FailureH\x00\x42\x08\n\x06result\"Y\n\nStateScope\x12\x12\n\nactor_name\x18\x01 \x01(\t\x12\x0b\n\x03key\x18\x02 \x01(\t\x12\x14\n\x0c\x65xecution_id\x18\x03 \x01(\t\x12\x14\n\x0coperation_id\x18\x04 \x01(\t\"H\n\x08GetState\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.orcher.host.v1.StateScope\x12\x11\n\tstate_key\x18\x02 \x01(\t\";\n\nStateEntry\x12\r\n\x05\x66ound\x18\x01 \x01(\x08\x12\r\n\x05value\x18\x02 \x01(\x0c\x12\x0f\n\x07version\x18\x03 \x01(\t\"\x8b\x01\n\x08SetState\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.orcher.host.v1.StateScope\x12\x11\n\tstate_key\x18\x02 \x01(\t\x12\r\n\x05value\x18\x03 \x01(\x0c\x12\x1d\n\x10\x65xpected_version\x18\x04 \x01(\tH\x00\x88\x01\x01\x42\x13\n\x11_expected_version\"\x1f\n\x0cStateWritten\x12\x0f\n\x07version\x18\x01 \x01(\t\"K\n\x0b\x44\x65leteState\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.orcher.host.v1.StateScope\x12\x11\n\tstate_key\x18\x02 \x01(\t\"\x1f\n\x0cStateDeleted\x12\x0f\n\x07\x64\x65leted\x18\x01 \x01(\x08\"J\n\rListStateKeys\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.orcher.host.v1.StateScope\x12\x0e\n\x06prefix\x18\x02 \x01(\t\"\x19\n\tStateKeys\x12\x0c\n\x04keys\x18\x01 \x03(\t\"\xfe\x01\n\x0e\x43onnectOptions\x12\x0b\n\x03url\x18\x01 \x01(\t\x12\x11\n\tnamespace\x18\x02 \x01(\t\x12\x0f\n\x07\x61pi_key\x18\x03 \x01(\t\x12\x17\n\x0forganization_id\x18\x04 \x01(\t\x12 \n\x03tls\x18\x05 \x01(\x0b\x32\x13.orcher.host.v1.Tls\x12\x32\n\x0f\x63onnect_timeout\x18\x06 \x01(\x0b\x32\x19.google.protobuf.Duration\x12\x19\n\x11max_message_bytes\x18\x07 \x01(\x04\x12\x31\n\x0cpayload_seal\x18\x08 \x01(\x0b\x32\x1b.orcher.host.v1.PayloadSeal\"T\n\x03Tls\x12\x0f\n\x07\x63\x61_cert\x18\x01 \x01(\x0c\x12\x13\n\x0b\x63lient_cert\x18\x02 \x01(\x0c\x12\x12\n\nclient_key\x18\x03 \x01(\x0c\x12\x13\n\x0b\x64omain_name\x18\x04 \x01(\t\"\xa5\x02\n\x0bPayloadSeal\x12\x16\n\x0e\x65ncryption_key\x18\x01 \x01(\x0c\x12\x0e\n\x06key_id\x18\x02 \x01(\t\x12H\n\x0f\x64\x65\x63ryption_keys\x18\x03 \x03(\x0b\x32/.orcher.host.v1.PayloadSeal.DecryptionKeysEntry\x12\x37\n\x0b\x63ompression\x18\x04 \x01(\x0e\x32\".orcher.host.v1.PayloadCompression\x12\x18\n\x10max_opened_bytes\x18\x05 \x01(\x04\x12\x1a\n\x12reject_unencrypted\x18\x06 \x01(\x08\x1a\x35\n\x13\x44\x65\x63ryptionKeysEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\x0c:\x02\x38\x01\"\xeb\x06\n\x0bHostOptions\x12\x32\n\nconnection\x18\x01 \x01(\x0b\x32\x1e.orcher.host.v1.ConnectOptions\x12\x12\n\ntask_queue\x18\x02 \x01(\t\x12\x10\n\x08identity\x18\x03 \x01(\t\x12\x12\n\nversion_id\x18\x04 \x01(\t\x12\x10\n\x08sdk_name\x18\x05 \x01(\t\x12\x13\n\x0bsdk_version\x18\x06 \x01(\t\x12\x16\n\x0eworkflow_types\x18\x07 \x03(\t\x12\x12\n\ntask_types\x18\x08 \x03(\t\x12\x34\n\x0e\x61\x63tor_handlers\x18\t \x03(\x0b\x32\x1c.orcher.host.v1.ActorHandler\x12 \n\x18max_concurrent_workflows\x18\n \x01(\r\x12\x1c\n\x14max_concurrent_tasks\x18\x0b \x01(\r\x12\'\n\x1fmax_concurrent_actor_operations\x18\x0c \x01(\r\x12\x18\n\x10workflow_pollers\x18\r \x01(\r\x12\x14\n\x0ctask_pollers\x18\x0e \x01(\r\x12\x15\n\ractor_pollers\x18\x0f \x01(\r\x12\x35\n\x12heartbeat_interval\x18\x10 \x01(\x0b\x32\x19.google.protobuf.Duration\x12\x14\n\x0cmax_sessions\x18\x11 \x01(\r\x12\x31\n\x0eshutdown_grace\x18\x12 \x01(\x0b\x32\x19.google.protobuf.Duration\x12\x18\n\x10protocol_version\x18\x13 \x01(\r\x12\x30\n\x08step_ids\x18\x14 \x03(\x0e\x32\x1e.orcher.kernel.v1.StepIdScheme\x12/\n\x0bwork_budget\x18\x15 \x01(\x0b\x32\x1a.orcher.host.v1.WorkBudget\x12\x37\n\x0fpressure_limits\x18\x16 \x01(\x0b\x32\x1e.orcher.host.v1.PressureLimits\x12,\n\ttransport\x18\x17 \x01(\x0e\x32\x19.orcher.host.v1.Transport\x12\x15\n\rmax_live_runs\x18\x18 \x01(\r\x12\x1e\n\x16kernel_holds_live_runs\x18\x19 \x01(\x08\x12\x1a\n\x12verify_activations\x18\x1a \x01(\x08\"^\n\x0c\x41\x63torHandler\x12\x12\n\nactor_name\x18\x01 \x01(\t\x12\x11\n\toperation\x18\x02 \x01(\t\x12\'\n\x04mode\x18\x03 \x01(\x0e\x32\x19.orcher.host.v1.ActorMode\"_\n\nWorkBudget\x12\r\n\x05units\x18\x01 \x01(\r\x12\x17\n\x0fworkflow_weight\x18\x02 \x01(\r\x12\x13\n\x0btask_weight\x18\x03 \x01(\r\x12\x14\n\x0c\x61\x63tor_weight\x18\x04 \x01(\r\"\x87\x01\n\x0ePressureLimits\x12\x31\n\x0emax_loop_delay\x18\x01 \x01(\x0b\x32\x19.google.protobuf.Duration\x12\x17\n\x0fmax_queue_depth\x18\x02 \x01(\r\x12\x18\n\x10max_memory_bytes\x18\x03 \x01(\x04\x12\x0f\n\x07max_cpu\x18\x04 \x01(\x01\"\xfd\x01\n\tLogRecord\x12\'\n\x05level\x18\x01 \x01(\x0e\x32\x18.orcher.host.v1.LogLevel\x12\x0e\n\x06target\x18\x02 \x01(\t\x12\x0f\n\x07message\x18\x03 \x01(\t\x12\x35\n\x06\x66ields\x18\x04 \x03(\x0b\x32%.orcher.host.v1.LogRecord.FieldsEntry\x12(\n\x04time\x18\x05 \x01(\x0b\x32\x1a.google.protobuf.Timestamp\x12\x16\n\x0e\x64ropped_before\x18\x06 \x01(\x04\x1a-\n\x0b\x46ieldsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12\r\n\x05value\x18\x02 \x01(\t:\x02\x38\x01*X\n\tActorMode\x12\x1a\n\x16\x41\x43TOR_MODE_UNSPECIFIED\x10\x00\x12\x18\n\x14\x41\x43TOR_MODE_EXCLUSIVE\x10\x01\x12\x15\n\x11\x41\x43TOR_MODE_SHARED\x10\x02*P\n\x12PayloadCompression\x12\x1c\n\x18PAYLOAD_COMPRESSION_NONE\x10\x00\x12\x1c\n\x18PAYLOAD_COMPRESSION_GZIP\x10\x01*5\n\tTransport\x12\x12\n\x0eTRANSPORT_POLL\x10\x00\x12\x14\n\x10TRANSPORT_STREAM\x10\x01*\x8c\x01\n\x08LogLevel\x12\x19\n\x15LOG_LEVEL_UNSPECIFIED\x10\x00\x12\x13\n\x0fLOG_LEVEL_TRACE\x10\x01\x12\x13\n\x0fLOG_LEVEL_DEBUG\x10\x02\x12\x12\n\x0eLOG_LEVEL_INFO\x10\x03\x12\x12\n\x0eLOG_LEVEL_WARN\x10\x04\x12\x13\n\x0fLOG_LEVEL_ERROR\x10\x05\x62\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'host_pb2', _globals)
 if _descriptor._USE_C_DESCRIPTORS == False:
-
   DESCRIPTOR._options = None
-  _TASKASSIGNMENT_HEADERSENTRY._options = None
-  _TASKASSIGNMENT_HEADERSENTRY._serialized_options = b'8\001'
-  _TASKUSAGE.fields_by_name['cost_micro_usd']._options = None
-  _TASKUSAGE.fields_by_name['cost_micro_usd']._serialized_options = b'\030\001'
-  _ACTOROPERATION_METADATAENTRY._options = None
-  _ACTOROPERATION_METADATAENTRY._serialized_options = b'8\001'
-  _globals['_ACTORMODE']._serialized_start=1889
-  _globals['_ACTORMODE']._serialized_end=1977
-  _globals['_TASKASSIGNMENT']._serialized_start=77
-  _globals['_TASKASSIGNMENT']._serialized_end=534
-  _globals['_TASKASSIGNMENT_HEADERSENTRY']._serialized_start=461
-  _globals['_TASKASSIGNMENT_HEADERSENTRY']._serialized_end=534
-  _globals['_TASKHEARTBEAT']._serialized_start=536
-  _globals['_TASKHEARTBEAT']._serialized_end=610
-  _globals['_HEARTBEATANSWER']._serialized_start=612
-  _globals['_HEARTBEATANSWER']._serialized_end=655
-  _globals['_TASKOUTCOME']._serialized_start=658
-  _globals['_TASKOUTCOME']._serialized_end=911
-  _globals['_TASKUSAGE']._serialized_start=914
-  _globals['_TASKUSAGE']._serialized_end=1060
-  _globals['_STREAMAPPEND']._serialized_start=1063
-  _globals['_STREAMAPPEND']._serialized_end=1216
-  _globals['_ACTOROPERATIONREF']._serialized_start=1218
-  _globals['_ACTOROPERATIONREF']._serialized_end=1281
-  _globals['_STREAMCHUNK']._serialized_start=1283
-  _globals['_STREAMCHUNK']._serialized_end=1353
-  _globals['_STREAMAPPENDED']._serialized_start=1355
-  _globals['_STREAMAPPENDED']._serialized_end=1414
-  _globals['_ACTOROPERATION']._serialized_start=1417
-  _globals['_ACTOROPERATION']._serialized_end=1727
-  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_start=1680
-  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_end=1727
-  _globals['_ACTORRESULT']._serialized_start=1730
-  _globals['_ACTORRESULT']._serialized_end=1887
+  _globals['_TASKASSIGNMENT_HEADERSENTRY']._options = None
+  _globals['_TASKASSIGNMENT_HEADERSENTRY']._serialized_options = b'8\001'
+  _globals['_TASKUSAGE'].fields_by_name['cost_micro_usd']._options = None
+  _globals['_TASKUSAGE'].fields_by_name['cost_micro_usd']._serialized_options = b'\030\001'
+  _globals['_ACTOROPERATION_METADATAENTRY']._options = None
+  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_options = b'8\001'
+  _globals['_PAYLOADSEAL_DECRYPTIONKEYSENTRY']._options = None
+  _globals['_PAYLOADSEAL_DECRYPTIONKEYSENTRY']._serialized_options = b'8\001'
+  _globals['_LOGRECORD_FIELDSENTRY']._options = None
+  _globals['_LOGRECORD_FIELDSENTRY']._serialized_options = b'8\001'
+  _globals['_ACTORMODE']._serialized_start=4640
+  _globals['_ACTORMODE']._serialized_end=4728
+  _globals['_PAYLOADCOMPRESSION']._serialized_start=4730
+  _globals['_PAYLOADCOMPRESSION']._serialized_end=4810
+  _globals['_TRANSPORT']._serialized_start=4812
+  _globals['_TRANSPORT']._serialized_end=4865
+  _globals['_LOGLEVEL']._serialized_start=4868
+  _globals['_LOGLEVEL']._serialized_end=5008
+  _globals['_TASKASSIGNMENT']._serialized_start=110
+  _globals['_TASKASSIGNMENT']._serialized_end=567
+  _globals['_TASKASSIGNMENT_HEADERSENTRY']._serialized_start=494
+  _globals['_TASKASSIGNMENT_HEADERSENTRY']._serialized_end=567
+  _globals['_TASKHEARTBEAT']._serialized_start=569
+  _globals['_TASKHEARTBEAT']._serialized_end=643
+  _globals['_HEARTBEATANSWER']._serialized_start=645
+  _globals['_HEARTBEATANSWER']._serialized_end=688
+  _globals['_TASKOUTCOME']._serialized_start=691
+  _globals['_TASKOUTCOME']._serialized_end=944
+  _globals['_TASKUSAGE']._serialized_start=947
+  _globals['_TASKUSAGE']._serialized_end=1093
+  _globals['_STREAMAPPEND']._serialized_start=1096
+  _globals['_STREAMAPPEND']._serialized_end=1249
+  _globals['_ACTOROPERATIONREF']._serialized_start=1251
+  _globals['_ACTOROPERATIONREF']._serialized_end=1314
+  _globals['_STREAMCHUNK']._serialized_start=1316
+  _globals['_STREAMCHUNK']._serialized_end=1386
+  _globals['_STREAMAPPENDED']._serialized_start=1388
+  _globals['_STREAMAPPENDED']._serialized_end=1447
+  _globals['_ACTOROPERATION']._serialized_start=1450
+  _globals['_ACTOROPERATION']._serialized_end=1760
+  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_start=1713
+  _globals['_ACTOROPERATION_METADATAENTRY']._serialized_end=1760
+  _globals['_ACTORRESULT']._serialized_start=1763
+  _globals['_ACTORRESULT']._serialized_end=1920
+  _globals['_STATESCOPE']._serialized_start=1922
+  _globals['_STATESCOPE']._serialized_end=2011
+  _globals['_GETSTATE']._serialized_start=2013
+  _globals['_GETSTATE']._serialized_end=2085
+  _globals['_STATEENTRY']._serialized_start=2087
+  _globals['_STATEENTRY']._serialized_end=2146
+  _globals['_SETSTATE']._serialized_start=2149
+  _globals['_SETSTATE']._serialized_end=2288
+  _globals['_STATEWRITTEN']._serialized_start=2290
+  _globals['_STATEWRITTEN']._serialized_end=2321
+  _globals['_DELETESTATE']._serialized_start=2323
+  _globals['_DELETESTATE']._serialized_end=2398
+  _globals['_STATEDELETED']._serialized_start=2400
+  _globals['_STATEDELETED']._serialized_end=2431
+  _globals['_LISTSTATEKEYS']._serialized_start=2433
+  _globals['_LISTSTATEKEYS']._serialized_end=2507
+  _globals['_STATEKEYS']._serialized_start=2509
+  _globals['_STATEKEYS']._serialized_end=2534
+  _globals['_CONNECTOPTIONS']._serialized_start=2537
+  _globals['_CONNECTOPTIONS']._serialized_end=2791
+  _globals['_TLS']._serialized_start=2793
+  _globals['_TLS']._serialized_end=2877
+  _globals['_PAYLOADSEAL']._serialized_start=2880
+  _globals['_PAYLOADSEAL']._serialized_end=3173
+  _globals['_PAYLOADSEAL_DECRYPTIONKEYSENTRY']._serialized_start=3120
+  _globals['_PAYLOADSEAL_DECRYPTIONKEYSENTRY']._serialized_end=3173
+  _globals['_HOSTOPTIONS']._serialized_start=3176
+  _globals['_HOSTOPTIONS']._serialized_end=4051
+  _globals['_ACTORHANDLER']._serialized_start=4053
+  _globals['_ACTORHANDLER']._serialized_end=4147
+  _globals['_WORKBUDGET']._serialized_start=4149
+  _globals['_WORKBUDGET']._serialized_end=4244
+  _globals['_PRESSURELIMITS']._serialized_start=4247
+  _globals['_PRESSURELIMITS']._serialized_end=4382
+  _globals['_LOGRECORD']._serialized_start=4385
+  _globals['_LOGRECORD']._serialized_end=4638
+  _globals['_LOGRECORD_FIELDSENTRY']._serialized_start=4593
+  _globals['_LOGRECORD_FIELDSENTRY']._serialized_end=4638
 # @@protoc_insertion_point(module_scope)

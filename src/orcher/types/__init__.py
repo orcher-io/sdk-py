@@ -60,7 +60,14 @@ class WorkflowIdReusePolicy(Enum):
 
 
 class WorkflowStatus(Enum):
-    """Workflow execution status."""
+    """Workflow execution status.
+
+    ``RESET`` is terminal: the run was reset, and a new run goes on from where
+    it was reset to. ``PENDING`` is a run the engine has not started yet.
+    ``UNKNOWN`` is a status this version of the SDK does not know, which a
+    newer engine can send; it is neither terminal nor running. A list filtered
+    only by ``UNKNOWN`` matches nothing.
+    """
 
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
@@ -69,6 +76,9 @@ class WorkflowStatus(Enum):
     TERMINATED = "TERMINATED"
     TIMED_OUT = "TIMED_OUT"
     RESTARTED_FRESH = "RESTARTED_FRESH"
+    RESET = "RESET"
+    PENDING = "PENDING"
+    UNKNOWN = "UNKNOWN"
 
     @classmethod
     def from_wire_name(cls, name: str) -> WorkflowStatus:
@@ -86,6 +96,9 @@ class WorkflowStatus(Enum):
             "Terminated": cls.TERMINATED,
             "TimedOut": cls.TIMED_OUT,
             "RestartedFresh": cls.RESTARTED_FRESH,
+            "Reset": cls.RESET,
+            "Pending": cls.PENDING,
+            "Unknown": cls.UNKNOWN,
         }
         try:
             return mapping[name]
@@ -101,6 +114,7 @@ class WorkflowStatus(Enum):
             WorkflowStatus.TERMINATED,
             WorkflowStatus.TIMED_OUT,
             WorkflowStatus.RESTARTED_FRESH,
+            WorkflowStatus.RESET,
         }
 
     def is_running(self) -> bool:
