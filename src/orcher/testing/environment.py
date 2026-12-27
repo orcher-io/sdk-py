@@ -132,7 +132,7 @@ class TestWorkflowEnvironment:
 
     async def execute_workflow(
         self,
-        workflow_class: Any,
+        workflow_class: Callable[..., Any],
         input_data: Any = None,
         options: TestWorkflowOptions | None = None,
     ) -> Any:
@@ -244,7 +244,7 @@ class TestWorkflowEnvironment:
 
     async def start_workflow(
         self,
-        workflow_class: type[Any],
+        workflow_class: Callable[..., Any],
         input_data: Any,
         options: TestWorkflowOptions | None = None,
     ) -> asyncio.Task[Any]:
@@ -254,7 +254,8 @@ class TestWorkflowEnvironment:
         Returns a task that can be awaited later.
 
         Args:
-            workflow_class: Workflow class
+            workflow_class: A ``@workflow`` function, or a ``@workflow`` class
+                with a ``run`` method
             input_data: Workflow input
             options: Execution options
 
