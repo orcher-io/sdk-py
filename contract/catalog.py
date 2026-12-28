@@ -552,6 +552,7 @@ class ContractProbe:
         read = await ctx.state.get("value")
         return {"write_ok": read == value, "value": read}
 
+
 @task(name="timeouts_echo_task")
 async def timeouts_echo_task(ctx: TaskContext) -> dict:
     """Report the heartbeat timeout this task was actually given.
@@ -565,9 +566,8 @@ async def timeouts_echo_task(ctx: TaskContext) -> dict:
 
 @workflow(name="task_timeouts_echo")
 async def task_timeouts_echo(ctx: WorkflowContext) -> dict:
-    return await ctx.execute_task(
-        timeouts_echo_task, heartbeat_timeout=timedelta(seconds=15)
-    )
+    return await ctx.execute_task(timeouts_echo_task, heartbeat_timeout=timedelta(seconds=15))
+
 
 @workflow(name="typed_failure")
 async def typed_failure(ctx: WorkflowContext) -> dict:
@@ -577,10 +577,7 @@ async def typed_failure(ctx: WorkflowContext) -> dict:
     the workflow failed is not enough: a failure the engine cannot parse also
     counts as a failure.
     """
-    raise WorkflowError.execution_failed(
-        "typed_failure", "deliberate contract failure"
-    )
-
+    raise WorkflowError.execution_failed("typed_failure", "deliberate contract failure")
 
 
 # How many times this worker process has started the task, by workflow id. A
@@ -736,6 +733,7 @@ async def task_timeout_terminal(ctx: WorkflowContext) -> dict:
             "timed_out": "timed out" in str(e).lower(),
         }
     return {"caught": False, "task_type": "", "timed_out": False}
+
 
 @workflow(name="report_attempt")
 async def report_attempt(ctx: WorkflowContext) -> dict:
