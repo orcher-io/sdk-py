@@ -187,10 +187,11 @@ jobs:
         with:
           sdk: python
           worker-command: env PYTHONPATH=src:contract python contract/run.py
-      # The workers that ran tasks checked their own wire measurements when
-      # orcher-verify stopped them.
+          task-queue: contract
+      # The worker that served the suite checked its own wire measurements
+      # when stopped; the workers started for one scenario are not judged.
       - name: Wire metrics
-        run: contract/check-wire-reports.sh "$ORCHER_CONTRACT_WIRE_REPORT"
+        run: contract/check-wire-reports.sh "$ORCHER_CONTRACT_WIRE_REPORT" contract
 
   # Builds the sdist, builds a wheel from that sdist the way pip would for a
   # platform with no prebuilt wheel, checks both render on PyPI, and installs
