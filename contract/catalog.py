@@ -666,32 +666,30 @@ async def crash_mid_task(ctx: WorkflowContext) -> dict:
 # --- A cancellation ends the tasks the workflow had queued ---------------------
 #
 # A task scheduled before the request, that no worker had started, never
-# starts. Observed in-process, keyed by the `key` the harness passes as input.
-
-QUEUED_TASK_RAN: set[str] = set()
-CLEANUP_RAN: set[str] = set()
-QUEUED_TASK_WAIT: dict[str, str] = {}
+# starts. orcher-verify judges it from the engine: the queued task never
+# started, the cleanup completed, and the cleanup's heartbeat says how the
+# workflow's wait ended.
 
 
 @task(name="cancel_queued", retry=3)
 async def cancel_queued(ctx: TaskContext, key: str) -> str:
     """The task the workflow queues before it is cancelled. Retries are
     allowed, so only the cancellation can be what keeps it from running."""
-    QUEUED_TASK_RAN.add(key)
     return "ran"
 
 
 @task(name="cancel_queued_cleanup", retry=1)
-async def cancel_queued_cleanup(ctx: TaskContext, key: str) -> str:
-    """The cleanup the workflow runs once told it is cancelled."""
-    CLEANUP_RAN.add(key)
+async def cancel_queued_cleanup(ctx: TaskContext, key: str, queued_task_wait: str) -> str:
+    """The cleanup the workflow runs once told it is cancelled. It reports how
+    the workflow's wait ended in one heartbeat's details."""
+    await ctx.heartbeat({"queued_task_wait": queued_task_wait})
     return "cleaned"
 
 
 @workflow(name="cancel_queued_task")
 async def cancel_queued_task(ctx: WorkflowContext, key: str) -> dict:
-    """Park on a task no worker can start yet; when the wait ends, record how,
-    run cleanup, and let the cancellation end the run."""
+    """Park on a task no worker can start yet; when the wait ends, pass how to
+    the cleanup, run it, and let the cancellation end the run."""
     PARKED_WORKFLOWS.add(key)
     cancellation: WorkflowError | None = None
     try:
@@ -704,11 +702,10 @@ async def cancel_queued_task(ctx: WorkflowContext, key: str) -> dict:
             raise
         wait = "cancellation"
         cancellation = e
-    QUEUED_TASK_WAIT[key] = wait
-    await ctx.execute_task(cancel_queued_cleanup, key=key)
+    await ctx.execute_task(cancel_queued_cleanup, key=key, queued_task_wait=wait)
     if cancellation is not None:
         raise cancellation
-    # Not told at the wait: completing lets the harness report the mismatch.
+    # Not told at the wait: completing lets the runner report the mismatch.
     return {"queued_task_wait": wait}
 
 

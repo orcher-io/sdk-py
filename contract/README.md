@@ -16,13 +16,17 @@ so one catalog and one judge check every worker.
 - `catalog.py` — the workflows and tasks this worker serves, by the names
   `verify/scenarios.json` uses. Each workflow returns a JSON result
   describing the durable behavior it observed.
-- `run.py` — the driver. It starts the worker, has orcher-verify run the
-  shared scenarios against it, then runs the scenarios orcher-verify skips
-  because they need workers of this harness's own, and checks the worker's
-  wire metrics. It exits non-zero on any failure.
-- `harness-scenarios.json` — those harness-only scenarios
-  (`cancel_queued_task`, `worker_crash`), copied from sdk-core's file.
+- `run.py` — the contract worker. orcher-verify starts it itself, once for
+  each queue a scenario needs, as sdk-core's verify/README.md describes under
+  "The worker command", and stops it with SIGTERM. It serves the catalog on
+  `ORCHER_TASK_QUEUE`, runs no tasks with `ORCHER_CONTRACT_NO_TASKS=1`, and
+  with `ORCHER_CONTRACT_WIRE_REPORT` writes, when stopped, whether its own
+  wire measurements add up.
+- `run.sh` — runs every scenario against this worker, then checks the wire
+  reports (`check-wire-reports.sh`). It exits non-zero on any failure.
 - `orcher-verify.rev` — the sdk-core commit orcher-verify is installed from.
+  CI runs sdk-core's contract action at the same commit, and checks the two
+  agree.
 - `long_wait.py` — a standalone check that runs on its own because it takes
   over a minute (see below).
 - `replay_check.py` — an engine-free replay of recorded activations against
@@ -30,16 +34,13 @@ so one catalog and one judge check every worker.
 
 To add a scenario, add it to sdk-core's `verify/scenarios.json`, add its
 workflow to `catalog.py` and the other SDKs' catalogs, and move
-`orcher-verify.rev` to the sdk-core commit that has it.
+`orcher-verify.rev`, and the contract action's commit in
+`.github/workflows/ci.yml`, to the sdk-core commit that has it.
 
 ## Running
 
-The suite runs in a namespace called `contract`, not `default`. Create it once
-per engine:
-
-```bash
-orcher namespace create contract
-```
+The suite runs in a namespace called `contract`, not `default`; orcher-verify
+creates it if the engine does not have it yet.
 
 A separate namespace makes the child-workflow scenarios meaningful: a child
 must be created in its parent's namespace, and in `default` a child placed in

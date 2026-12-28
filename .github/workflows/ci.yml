@@ -151,6 +151,47 @@ jobs:
       PYTHON_VERSION: "3.14"
     steps: *test-steps
 
+  # The shared contract scenarios (sdk-core's verify/scenarios.json), run and
+  # judged by sdk-core's contract action against this SDK's contract worker
+  # and the newest engine release. The action's commit is the one
+  # contract/orcher-verify.rev names, which contract/run.sh uses locally.
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: "3.14"
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: python-${{ steps.python.outputs.python-version }}
+      - name: The action's commit is contract/orcher-verify.rev
+        run: |
+          pinned="$(tr -d '[:space:]' < contract/orcher-verify.rev)"
+          grep -q "orcher-io/sdk-core/.github/actions/contract@$pinned" .github/workflows/ci.yml \
+            || { echo "::error::the contract action's commit is not $pinned (contract/orcher-verify.rev)"; exit 1; }
+      - name: Build the native module
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          echo "VIRTUAL_ENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/venv/bin/pip" install "maturin>=1.4,<2.0"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$RUNNER_TEMP/venv/bin/maturin" develop --release
+          echo "ORCHER_CONTRACT_WIRE_REPORT=$RUNNER_TEMP/wire-reports" >> "$GITHUB_ENV"
+      - uses: orcher-io/sdk-core/.github/actions/contract@f8319042ecf6b31595f7691ac6a4fc1d5a4e6452
+        with:
+          sdk: python
+          worker-command: env PYTHONPATH=src:contract python contract/run.py
+      # The workers that ran tasks checked their own wire measurements when
+      # orcher-verify stopped them.
+      - name: Wire metrics
+        run: contract/check-wire-reports.sh "$ORCHER_CONTRACT_WIRE_REPORT"
+
   # Builds the sdist, builds a wheel from that sdist the way pip would for a
   # platform with no prebuilt wheel, checks both render on PyPI, and installs
   # the wheel into a clean environment on the oldest and the newest Python.
