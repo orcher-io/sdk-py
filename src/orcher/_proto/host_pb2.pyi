@@ -440,3 +440,27 @@ class LogRecord(_message.Message):
     time: _timestamp_pb2.Timestamp
     dropped_before: int
     def __init__(self, level: _Optional[_Union[LogLevel, str]] = ..., target: _Optional[str] = ..., message: _Optional[str] = ..., fields: _Optional[_Mapping[str, str]] = ..., time: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., dropped_before: _Optional[int] = ...) -> None: ...
+
+class ReplayCheck(_message.Message):
+    __slots__ = ["violations"]
+    VIOLATIONS_FIELD_NUMBER: _ClassVar[int]
+    violations: _containers.RepeatedCompositeFieldContainer[ReplayViolation]
+    def __init__(self, violations: _Optional[_Iterable[_Union[ReplayViolation, _Mapping]]] = ...) -> None: ...
+
+class ReplayViolation(_message.Message):
+    __slots__ = ["kind", "severity", "event_id", "step_id", "description", "expected", "actual"]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    SEVERITY_FIELD_NUMBER: _ClassVar[int]
+    EVENT_ID_FIELD_NUMBER: _ClassVar[int]
+    STEP_ID_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_FIELD_NUMBER: _ClassVar[int]
+    ACTUAL_FIELD_NUMBER: _ClassVar[int]
+    kind: str
+    severity: str
+    event_id: int
+    step_id: str
+    description: str
+    expected: str
+    actual: str
+    def __init__(self, kind: _Optional[str] = ..., severity: _Optional[str] = ..., event_id: _Optional[int] = ..., step_id: _Optional[str] = ..., description: _Optional[str] = ..., expected: _Optional[str] = ..., actual: _Optional[str] = ...) -> None: ...
