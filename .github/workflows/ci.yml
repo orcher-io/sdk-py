@@ -183,7 +183,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install "maturin>=1.4,<2.0"
           VIRTUAL_ENV="$RUNNER_TEMP/venv" "$RUNNER_TEMP/venv/bin/maturin" develop --release
           echo "ORCHER_CONTRACT_WIRE_REPORT=$RUNNER_TEMP/wire-reports" >> "$GITHUB_ENV"
-      - uses: orcher-io/sdk-core/.github/actions/contract@f8319042ecf6b31595f7691ac6a4fc1d5a4e6452
+      - uses: orcher-io/sdk-core/.github/actions/contract@d91c7ae042a8e0896e75671a6581dc59e77809e0
         with:
           sdk: python
           worker-command: env PYTHONPATH=src:contract python contract/run.py
