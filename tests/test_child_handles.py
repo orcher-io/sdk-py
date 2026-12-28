@@ -8,6 +8,8 @@ parent waiting for a result that would never come.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from orcher import TaskContext, WorkflowContext, task, workflow
@@ -163,3 +165,31 @@ async def test_each_event_a_run_sends_has_its_own_number(
 
     assert len(numbers) == 3
     assert len(set(numbers)) == 3, numbers
+
+
+@workflow(name="children-send-at-once")
+async def send_at_once(ctx: WorkflowContext) -> str:
+    await asyncio.gather(*(ctx.send_event(f"billing-{n}", "invoice", n) for n in range(4)))
+    return "sent"
+
+
+async def test_events_sent_at_once_have_numbers_of_their_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from orcher.worker import activation as activation_module
+
+    numbers: list[int] = []
+    to_kernel = activation_module._kernel_command
+
+    def recording(command: dict) -> object:
+        made = to_kernel(command)
+        if next(iter(command)) == "SendEvent":
+            numbers.append(made.seq)
+        return made
+
+    monkeypatch.setattr(activation_module, "_kernel_command", recording)
+    engine = FakeEngine(send_at_once)
+    await engine.activate()
+
+    assert len(numbers) == 4
+    assert len(set(numbers)) == 4, numbers
