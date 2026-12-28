@@ -676,6 +676,7 @@ def _kernel_command(command: dict[str, Any]) -> kernel.Command:
         )
     if kind == "SendEvent":
         return kernel.Command(
+            seq=int(fields.get("sequence") or 0),
             send_event=kernel.SendEvent(
                 workflow_id=fields.get("workflow_id", ""),
                 # Any run of the target receives it.

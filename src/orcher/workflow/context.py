@@ -1800,11 +1800,17 @@ class WorkflowContext:
             >>> await ctx.send_event("order-456", "payment-received", {"amount": 100})
         """
         payload_bytes = json.dumps(data).encode("utf-8") if data is not None else b"null"
+        # The send's own number, which names its step: the number the step
+        # recording it is about to take. Each send then has one of its own;
+        # given one number, the engine took a second send for the first and
+        # dropped it.
+        sequence = self._step_sequence
 
         async def send() -> None:
             self._commands.append(
                 {
                     "SendEvent": {
+                        "sequence": sequence,
                         "workflow_id": target_workflow_id,
                         "run_id": None,
                         "event_name": event_name,
