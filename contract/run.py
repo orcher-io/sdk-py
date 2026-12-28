@@ -33,17 +33,20 @@ from pathlib import Path
 import catalog  # noqa: F401
 
 from orcher import Worker
+from orcher.worker import Transport
 
 
 async def main() -> None:
     task_queue = os.environ.get("ORCHER_TASK_QUEUE", "contract")
     no_tasks = bool(os.environ.get("ORCHER_CONTRACT_NO_TASKS"))
     doomed = bool(os.environ.get("ORCHER_CONTRACT_DOOMED_WORKER"))
+    transport = contract_transport()
     worker = (
         Worker.builder()
         .server_url(os.environ.get("ORCHER_SERVER_URL", "http://localhost:50051"))
         .namespace(os.environ.get("ORCHER_NAMESPACE", "contract"))
         .task_queue(task_queue)
+        .transport(transport)
         .build()
     )
     if no_tasks:
@@ -62,7 +65,7 @@ async def main() -> None:
 
     report_dir = os.environ.get("ORCHER_CONTRACT_WIRE_REPORT")
     if report_dir and not no_tasks and not doomed:
-        problem = wire_metrics_problem(worker)
+        problem = wire_metrics_problem(worker, transport)
         directory = Path(report_dir)
         directory.mkdir(parents=True, exist_ok=True)
         (directory / f"{task_queue}.txt").write_text(
@@ -70,7 +73,28 @@ async def main() -> None:
         )
 
 
-def wire_metrics_problem(worker: Worker) -> str | None:
+def contract_transport() -> Transport:
+    """The transport ORCHER_CONTRACT_TRANSPORT names: poll (the default) or stream."""
+    named = os.environ.get("ORCHER_CONTRACT_TRANSPORT") or "poll"
+    if named == "poll":
+        return "poll"
+    if named == "stream":
+        return "stream"
+    raise SystemExit(f"ORCHER_CONTRACT_TRANSPORT must be poll or stream, not {named}")
+
+
+SESSION_OPEN = "/orcher.v1.WorkerSession/Open"
+
+# The calls a polling worker gets its work with.
+POLLS = (
+    "/orcher.v1.ExecutionService/PollWorkflowExecution",
+    "/orcher.v1.ExecutionService/PollWorkflowExecutions",
+    "/orcher.v1.ExecutionService/PollTaskExecution",
+    "/orcher.v1.ExecutionService/PollTaskExecutions",
+)
+
+
+def wire_metrics_problem(worker: Worker, transport: Transport) -> str | None:
     """What is missing from the measurements of a worker that ran the suite."""
     wire = worker.wire_metrics()
     if wire is None:
@@ -78,6 +102,19 @@ def wire_metrics_problem(worker: Worker) -> str | None:
 
     def calls(method: str) -> int:
         return int(wire["methods"].get(method, {}).get("calls", 0))
+
+    if transport == "stream":
+        # On the stream the work is pushed and the results go back on it, so
+        # the session was opened and nothing was polled: a poll would mean the
+        # worker fell back to polling, and the suite ran on the wrong path.
+        if calls(SESSION_OPEN) == 0:
+            return f"no calls of {SESSION_OPEN}"
+        for method in POLLS:
+            if calls(method) > 0:
+                return f"{method} called {calls(method)} times: the worker fell back to polling"
+        if wire["work"]["activations"] == 0 or wire["work"]["tasks"] == 0:
+            return f"no work counted: {wire['work']}"
+        return None
 
     # An engine that hands out several items per poll is polled with the
     # batch calls; an older one, one item at a time.
