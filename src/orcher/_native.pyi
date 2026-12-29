@@ -21,6 +21,14 @@ def _health_check() -> bool:
     """Return whether the SDK core is reachable from Python."""
     ...
 
+def _set_core_log_level(level: int) -> None:
+    """Queue the core's log lines from ``level`` up: 1 error, 2 warn, 3 info, 4 debug, 5 trace."""
+    ...
+
+def _next_core_log(timeout: float) -> tuple[int, str, str] | None:
+    """The next queued core log line as (level, target, text), or None after ``timeout`` seconds."""
+    ...
+
 def _kernel_resolve(poll_response: bytes, namespace: str) -> bytes:
     """A recorded activation resolved by the kernel, an encoded ``RunActivation``."""
     ...

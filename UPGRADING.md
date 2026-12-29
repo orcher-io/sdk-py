@@ -17,6 +17,13 @@ To find what your code still uses, run its tests with
 
 ## Unreleased
 
+The native core's log lines now go to Python's `logging`, on the
+`orcher.core` logger, in place of their own coloured lines on stderr. By
+default only its warnings and errors are written. Enable `orcher.core` (or
+`orcher`) for `DEBUG` to see its debug lines too, the way Go and Java workers
+decide. `RUST_LOG` still writes the lines it selects to stderr, for debugging
+the native side.
+
 This release builds on sdk-core 0.30.0. It refuses a workflow answer in which
 two calls share a step, and waits a little before handing back an activation
 it could not process, in place of handing it back at once. Workflows written

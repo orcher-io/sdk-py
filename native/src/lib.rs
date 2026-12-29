@@ -36,6 +36,7 @@ mod client;
 mod error;
 mod host;
 mod kernel;
+mod logs;
 mod runtime;
 mod seal;
 mod tls;
@@ -58,18 +59,21 @@ fn initialize() {
         return;
     }
 
-    // RUST_LOG overrides the default filter. The default includes
-    // orcher_sdk_py (this crate's name with underscores) and the worker host
-    // so their logs show.
-    let _ = fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            EnvFilter::new(
-                "orcher=info,orcher_sdk_core=info,orcher_sdk_host=info,orcher_sdk_py=info",
-            )
-        }))
+    // The core's lines go to Python's logging (`logs`). With RUST_LOG set,
+    // the lines it selects are written to stderr too, for debugging the
+    // native side.
+    use tracing_subscriber::prelude::*;
+    let stderr = EnvFilter::try_from_default_env().ok().map(|filter| {
+        fmt::layer()
+            .with_writer(std::io::stderr)
+            .with_filter(filter)
+    });
+    let _ = tracing_subscriber::registry()
+        .with(logs::to_python())
+        .with(stderr)
         .try_init();
 
-    tracing::info!("ORCHER Python SDK native module initialized");
+    tracing::debug!("ORCHER Python SDK native module initialized");
     *initialized = true;
 }
 
@@ -103,6 +107,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_get_native_version, m)?)?;
     m.add_function(wrap_pyfunction!(_get_core_version, m)?)?;
     m.add_function(wrap_pyfunction!(_health_check, m)?)?;
+    m.add_function(wrap_pyfunction!(logs::_set_core_log_level, m)?)?;
+    m.add_function(wrap_pyfunction!(logs::_next_core_log, m)?)?;
     m.add_function(wrap_pyfunction!(kernel::_kernel_resolve, m)?)?;
     m.add_function(wrap_pyfunction!(kernel::_kernel_execution_result, m)?)?;
     m.add_function(wrap_pyfunction!(kernel::_kernel_check, m)?)?;

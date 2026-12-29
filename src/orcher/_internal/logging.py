@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 
 __all__ = [
     "get_logger",
     "configure_logging",
     "SDK_LOGGER_NAME",
+    "CORE_LOGGER_NAME",
+    "forward_core_logs",
 ]
 
 SDK_LOGGER_NAME = "orcher"
@@ -73,3 +76,51 @@ def configure_logging(
 
     # Don't propagate to root logger
     logger.propagate = False
+
+
+#: The logger the native core's lines are written to.
+CORE_LOGGER_NAME = f"{SDK_LOGGER_NAME}.core"
+
+# Python's level for each of the native side's levels (1 error .. 5 trace).
+_PYTHON_LEVELS = {1: logging.ERROR, 2: logging.WARNING, 3: logging.INFO, 4: logging.DEBUG, 5: 5}
+
+_core_forwarding_lock = threading.Lock()
+_core_forwarding: threading.Thread | None = None
+
+
+def forward_core_logs() -> None:
+    """Write the native core's log lines to the ``orcher.core`` logger.
+
+    The core logs warnings and errors, and debug lines too when
+    ``orcher.core`` is enabled for debug, as Go's and Java's workers decide.
+    Called as each worker starts, which also reads the logger's level again.
+    """
+    global _core_forwarding
+    try:
+        from orcher import _native
+    except ImportError:
+        return
+    set_level = getattr(_native, "_set_core_log_level", None)
+    if set_level is None:
+        return
+    core = logging.getLogger(CORE_LOGGER_NAME)
+    set_level(4 if core.isEnabledFor(logging.DEBUG) else 2)
+    with _core_forwarding_lock:
+        if _core_forwarding is not None and _core_forwarding.is_alive():
+            return
+        _core_forwarding = threading.Thread(
+            target=_write_core_logs, args=(_native, core), name="orcher-core-logs", daemon=True
+        )
+        _core_forwarding.start()
+
+
+def _write_core_logs(native: object, core: logging.Logger) -> None:
+    while True:
+        try:
+            line = native._next_core_log(1.0)  # type: ignore[attr-defined]
+        except Exception:  # pragma: no cover - the interpreter is shutting down
+            return
+        if line is None:
+            continue
+        level, target, text = line
+        core.log(_PYTHON_LEVELS.get(level, logging.DEBUG), text, extra={"target": target})
