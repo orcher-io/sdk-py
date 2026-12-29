@@ -18,8 +18,14 @@ Example usage:
     )
 """
 
+import contextlib
+import contextvars
+import hashlib
+from datetime import datetime
 from typing import Any
 
+from orcher.errors import WorkflowSuspendedError
+from orcher.errors.workflow import _RestartingFreshError
 from orcher.interceptors.base import (
     ExecutionInfo,
     InterceptorContext,
@@ -29,6 +35,8 @@ from orcher.interceptors.base import (
 )
 
 __all__ = [
+    "RunIdGenerator",
+    "run_trace_ids",
     "TracingInterceptor",
     "WorkflowTracingInterceptor",
     "TaskTracingInterceptor",
@@ -52,6 +60,79 @@ try:
     _StatusCode = StatusCode
 except ImportError:
     pass
+
+_RandomIdGenerator: Any = None
+with contextlib.suppress(ImportError):
+    from opentelemetry.sdk.trace.id_generator import (  # type: ignore[import-not-found]
+        RandomIdGenerator as _RandomIdGenerator,
+    )
+
+
+def run_trace_ids(run_id: str) -> tuple[int, int]:
+    """The trace ID and the workflow span's ID of a run, the same in every
+    Orcher SDK: bytes 0 to 15 and 16 to 23 of the SHA-256 of the run ID. Every
+    span of a run lands in one trace, whichever workers did its work, and
+    whichever language they are written in."""
+    digest = hashlib.sha256(run_id.encode()).digest()
+    return int.from_bytes(digest[:16], "big"), int.from_bytes(digest[16:24], "big")
+
+
+# The IDs the next span the workflow interceptor starts is to have.
+_run_span_ids: contextvars.ContextVar[tuple[int, int] | None] = contextvars.ContextVar(
+    "orcher_run_span_ids", default=None
+)
+
+
+class RunIdGenerator:
+    """An OpenTelemetry ID generator that gives each workflow run's span the
+    IDs :func:`run_trace_ids` names, and every other span random ones.
+
+    Give it to the tracer provider, ``TracerProvider(id_generator=RunIdGenerator())``,
+    so that a run's span is the parent of its tasks' spans. Without it they
+    still share a trace, but a viewer shows their parent as missing.
+    """
+
+    def __init__(self) -> None:
+        if _RandomIdGenerator is None:
+            raise ImportError("RunIdGenerator needs the opentelemetry-sdk package")
+        self._random = _RandomIdGenerator()
+
+    def generate_trace_id(self) -> int:
+        ids = _run_span_ids.get()
+        return ids[0] if ids is not None else int(self._random.generate_trace_id())
+
+    def generate_span_id(self) -> int:
+        ids = _run_span_ids.get()
+        return ids[1] if ids is not None else int(self._random.generate_span_id())
+
+    def is_trace_id_random(self) -> bool:
+        # A run's trace ID comes from a hash, which is as evenly spread.
+        return True
+
+
+def _run_parent(run_id: str) -> Any:
+    """A context whose current span is the run's, as a remote parent: what
+    the spans of a run's tasks, and its own span when the provider does not
+    use :class:`RunIdGenerator`, are started in."""
+    from opentelemetry.trace import (  # type: ignore[import-not-found]
+        NonRecordingSpan,
+        SpanContext,
+        TraceFlags,
+        set_span_in_context,
+    )
+
+    trace_id, span_id = run_trace_ids(run_id)
+    parent = SpanContext(
+        trace_id=trace_id,
+        span_id=span_id,
+        is_remote=True,
+        trace_flags=TraceFlags(TraceFlags.SAMPLED),
+    )
+    return set_span_in_context(NonRecordingSpan(parent))
+
+
+def _nanos(at: datetime | None) -> int | None:
+    return int(at.timestamp() * 1_000_000_000) if at is not None else None
 
 
 class WorkflowTracingInterceptor(WorkflowInterceptor):
@@ -105,33 +186,52 @@ class WorkflowTracingInterceptor(WorkflowInterceptor):
 
         span_name = f"workflow.{context.workflow_type}"
 
-        with self._tracer.start_as_current_span(
-            span_name,
-            kind=_SpanKind.INTERNAL,
-        ) as span:
-            span.set_attribute("orcher.workflow.id", context.workflow_id)
-            span.set_attribute("orcher.workflow.run_id", context.run_id)
-            span.set_attribute("orcher.workflow.type", context.workflow_type)
+        # One span for the whole run, from when it started: every activation
+        # starts it again with the same IDs, and only the one that ends the run
+        # ends it, so it is sent once.
+        uses_run_ids = isinstance(getattr(self._tracer, "id_generator", None), RunIdGenerator)
+        token = _run_span_ids.set(run_trace_ids(context.run_id))
+        try:
+            span = self._tracer.start_span(
+                span_name,
+                context=None if uses_run_ids else _run_parent(context.run_id),
+                kind=_SpanKind.INTERNAL,
+                start_time=_nanos(context.run_started_at),
+            )
+        finally:
+            _run_span_ids.reset(token)
+        span.set_attribute("orcher.workflow.id", context.workflow_id)
+        span.set_attribute("orcher.workflow.run_id", context.run_id)
+        span.set_attribute("orcher.workflow.type", context.workflow_type)
 
-            if self._record_input and input_data is not None:
-                span.set_attribute("orcher.workflow.input", str(input_data)[:1000])
+        if self._record_input and input_data is not None:
+            span.set_attribute("orcher.workflow.input", str(input_data)[:1000])
 
-            # Lets the on_* hooks add events to this span.
-            context.set_attribute("otel.span", span)
+        # Lets the on_* hooks add events to this span.
+        context.set_attribute("otel.span", span)
 
+        with _trace_module.use_span(span, end_on_exit=False, record_exception=False):
             try:
                 result = await next_fn(input_data)
-
-                if self._record_output and result is not None:
-                    span.set_attribute("orcher.workflow.output", str(result)[:1000])
-
+            except _RestartingFreshError:
+                span.set_attribute("orcher.workflow.outcome", "restarted_fresh")
                 span.set_status(_Status(_StatusCode.OK))
-                return result
-
+                span.end()
+                raise
+            except WorkflowSuspendedError:
+                # The run waits: it has not ended, and this span is not sent.
+                raise
             except Exception as e:
                 span.set_status(_Status(_StatusCode.ERROR, str(e)))
                 span.record_exception(e)
+                span.end()
                 raise
+
+        if self._record_output and result is not None:
+            span.set_attribute("orcher.workflow.output", str(result)[:1000])
+        span.set_status(_Status(_StatusCode.OK))
+        span.end()
+        return result
 
     async def on_enter(
         self,
@@ -151,10 +251,7 @@ class WorkflowTracingInterceptor(WorkflowInterceptor):
         """Add an event when workflow succeeds."""
         span = context.get_attribute("otel.span")
         if span is not None and OTEL_AVAILABLE:
-            span.add_event(
-                "workflow.completed",
-                attributes={"duration_ms": info.duration_ms or 0},
-            )
+            span.add_event("workflow.completed")
 
     async def on_error(
         self,
@@ -222,8 +319,10 @@ class TaskTracingInterceptor(TaskInterceptor):
         task_name = context.task_name or "unknown"
         span_name = f"task.{task_name}"
 
+        # Under the run's span, in the run's trace.
         with self._tracer.start_as_current_span(
             span_name,
+            context=_run_parent(context.run_id) if context.run_id else None,
             kind=_SpanKind.INTERNAL,
         ) as span:
             span.set_attribute("orcher.task.name", task_name)

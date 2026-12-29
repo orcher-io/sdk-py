@@ -42,6 +42,12 @@ other Orcher SDKs:
   nor failed.
 - `ExecutionMetrics` reads `total_duration`, `min_duration`, `max_duration`
   and `avg_duration`, in seconds, in place of the `_ms` fields.
+- `TracingInterceptor` sends one span for each workflow run, from when it
+  started, in place of one per activation. Every span of a run, its tasks'
+  included, lands in one trace whose ID comes from the run ID, the same in
+  every Orcher SDK. For the run's span to be the parent of its tasks' spans,
+  give the tracer provider `id_generator=RunIdGenerator()`, from
+  `orcher.interceptors.builtin.tracing`.
 
 ## 0.7.0
 
