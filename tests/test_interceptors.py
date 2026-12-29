@@ -1262,7 +1262,7 @@ class TestRunLevelMetricsAndLogging:
 
         (point,) = collector.get_histogram("orcher.worker.workflow.duration")
         assert 90 <= point.value < 95
-        assert point.tags == {"workflow_type": "Order", "outcome": "completed"}
+        assert point.tags == {"orcher.workflow.type": "Order", "orcher.outcome": "completed"}
 
     @pytest.mark.asyncio
     async def test_cancelled_and_restarted_runs_are_not_failures(self) -> None:
@@ -1290,7 +1290,8 @@ class TestRunLevelMetricsAndLogging:
         assert collector.get_counter_total("orcher.worker.workflow.failed") == 0
         assert collector.get_counter_total("orcher.worker.workflow.completed") == 0
         outcomes = [
-            p.tags["outcome"] for p in collector.get_histogram("orcher.worker.workflow.duration")
+            p.tags["orcher.outcome"]
+            for p in collector.get_histogram("orcher.worker.workflow.duration")
         ]
         assert outcomes == ["cancelled", "restarted_fresh"]
 

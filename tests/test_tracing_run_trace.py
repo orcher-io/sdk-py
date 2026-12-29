@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -90,3 +91,40 @@ async def test_without_the_id_generator_the_spans_still_share_the_trace() -> Non
 
     trace_id, _ = run_trace_ids("run-1")
     assert {span.context.trace_id for span in exporter.get_finished_spans()} == {trace_id}
+
+
+@pytest.mark.asyncio
+async def test_the_run_span_carries_its_outcome_and_a_cancel_is_not_an_error() -> None:
+    from opentelemetry.trace import StatusCode
+
+    from orcher.errors import ErrorCode
+
+    class WorkflowCanceledError(Exception):
+        code = ErrorCode.WORKFLOW_CANCELED
+
+    exporter, tracer = _traced(RunIdGenerator())
+    workflow = WorkflowTracingInterceptor(tracer=tracer)
+
+    async def done(data: Any) -> int:
+        return 1
+
+    async def cancelled(data: Any) -> Any:
+        raise WorkflowCanceledError("cancelled")
+
+    async def fails(data: Any) -> Any:
+        raise RuntimeError("boom")
+
+    for run_id, body in (("run-ok", done), ("run-cancel", cancelled), ("run-fail", fails)):
+        ctx = InterceptorContext(workflow_id="w", run_id=run_id, workflow_type="order")
+        with contextlib.suppress(Exception):
+            await workflow.intercept_execute(ctx, None, body)
+
+    spans = {
+        span.attributes["orcher.workflow.run_id"]: span for span in exporter.get_finished_spans()
+    }
+    assert spans["run-ok"].attributes["orcher.outcome"] == "completed"
+    assert spans["run-ok"].status.status_code == StatusCode.OK
+    assert spans["run-cancel"].attributes["orcher.outcome"] == "cancelled"
+    assert spans["run-cancel"].status.status_code == StatusCode.UNSET
+    assert spans["run-fail"].attributes["orcher.outcome"] == "failed"
+    assert spans["run-fail"].status.status_code == StatusCode.ERROR

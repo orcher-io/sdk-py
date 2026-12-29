@@ -147,4 +147,7 @@ async def test_workflow_interceptors_wrap_each_activation() -> None:
     assert collector.get_counter_total("orcher.worker.workflow.completed") == 1
     assert collector.get_counter_total("orcher.worker.workflow.failed") == 0
     (duration,) = collector.get_histogram("orcher.worker.workflow.duration")
-    assert duration.tags == {"workflow_type": "intercepted-workflow", "outcome": "completed"}
+    assert duration.tags == {
+        "orcher.workflow.type": "intercepted-workflow",
+        "orcher.outcome": "completed",
+    }

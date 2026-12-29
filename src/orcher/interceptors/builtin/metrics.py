@@ -250,7 +250,7 @@ class WorkflowMetricsInterceptor(WorkflowInterceptor):
         next_fn: NextFn,
     ) -> Any:
         workflow_type = context.workflow_type
-        tags = {"workflow_type": workflow_type}
+        tags = {"orcher.workflow.type": workflow_type}
 
         if not context.is_replaying:
             self._collector.record_counter(WORKFLOW_STARTED, tags=tags)
@@ -286,7 +286,7 @@ class WorkflowMetricsInterceptor(WorkflowInterceptor):
         elif outcome == "failed":
             self._collector.record_counter(WORKFLOW_FAILED, tags=tags)
         self._collector.record_histogram(
-            WORKFLOW_DURATION, duration, tags={**tags, "outcome": outcome}
+            WORKFLOW_DURATION, duration, tags={**tags, "orcher.outcome": outcome}
         )
 
         # Only the in-memory collector keeps per-type aggregates.
@@ -320,7 +320,7 @@ class TaskMetricsInterceptor(TaskInterceptor):
         next_fn: NextFn,
     ) -> Any:
         task_name = context.task_name or "unknown"
-        tags = {"task_name": task_name}
+        tags = {"orcher.task.name": task_name}
 
         self._collector.record_counter(TASK_STARTED, tags=tags)
 
@@ -336,7 +336,7 @@ class TaskMetricsInterceptor(TaskInterceptor):
             self._collector.record_histogram(
                 TASK_DURATION,
                 duration,
-                tags={**tags, "outcome": "completed" if success else "failed"},
+                tags={**tags, "orcher.outcome": "completed" if success else "failed"},
             )
 
             # Only the in-memory collector keeps per-type aggregates.
@@ -352,7 +352,7 @@ class TaskMetricsInterceptor(TaskInterceptor):
     ) -> None:
         """Count a retried attempt."""
         self._collector.record_counter(
-            TASK_RETRY, tags={"task_name": context.task_name or "unknown"}
+            TASK_RETRY, tags={"orcher.task.name": context.task_name or "unknown"}
         )
 
 

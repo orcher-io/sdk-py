@@ -34,8 +34,9 @@ other Orcher SDKs:
   `.completed`, `.failed`, `.retry` and `.duration`, in place of
   `workflow.started`, `task.duration_ms` and so on. Durations are in seconds.
   Metrics no longer carry the workflow ID, which made a new time series for
-  every run. They are labelled with the workflow type or task name, and
-  durations with the outcome as well. `workflow.suspended` is gone.
+  every run. They are labelled `orcher.workflow.type` or `orcher.task.name`,
+  and durations with `orcher.outcome` as well, the keys Go uses.
+  `workflow.suspended` is gone. The run's span carries `orcher.outcome` too.
 - A workflow run is counted, timed and logged once, not once per activation.
   Its duration counts from when the run started. A run that is cancelled or
   restarted fresh is timed with that outcome, and counts as neither completed

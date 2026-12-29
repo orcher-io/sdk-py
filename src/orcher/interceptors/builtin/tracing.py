@@ -24,7 +24,7 @@ import hashlib
 from datetime import datetime
 from typing import Any
 
-from orcher.errors import WorkflowSuspendedError
+from orcher.errors import ErrorCode, WorkflowSuspendedError
 from orcher.errors.workflow import _RestartingFreshError
 from orcher.interceptors.base import (
     ExecutionInfo,
@@ -214,21 +214,26 @@ class WorkflowTracingInterceptor(WorkflowInterceptor):
             try:
                 result = await next_fn(input_data)
             except _RestartingFreshError:
-                span.set_attribute("orcher.workflow.outcome", "restarted_fresh")
-                span.set_status(_Status(_StatusCode.OK))
+                # Neither a success nor an error: no status.
+                span.set_attribute("orcher.outcome", "restarted_fresh")
                 span.end()
                 raise
             except WorkflowSuspendedError:
                 # The run waits: it has not ended, and this span is not sent.
                 raise
             except Exception as e:
-                span.set_status(_Status(_StatusCode.ERROR, str(e)))
-                span.record_exception(e)
+                if getattr(e, "code", None) == ErrorCode.WORKFLOW_CANCELED:
+                    span.set_attribute("orcher.outcome", "cancelled")
+                else:
+                    span.set_attribute("orcher.outcome", "failed")
+                    span.set_status(_Status(_StatusCode.ERROR, str(e)))
+                    span.record_exception(e)
                 span.end()
                 raise
 
         if self._record_output and result is not None:
             span.set_attribute("orcher.workflow.output", str(result)[:1000])
+        span.set_attribute("orcher.outcome", "completed")
         span.set_status(_Status(_StatusCode.OK))
         span.end()
         return result
