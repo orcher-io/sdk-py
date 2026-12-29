@@ -1264,6 +1264,8 @@ class Worker:
             workflow_id=workflow_id,
             run_id=run_id,
             workflow_type=workflow_type,
+            is_replaying=ctx.is_replaying,
+            run_started_at=ctx.info.started_at,
         )
         exec_info = ExecutionInfo(input_data=workflow_input)
 

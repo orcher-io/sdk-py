@@ -132,9 +132,7 @@ class RecordingWorkflowInterceptor(WorkflowInterceptor):
 async def test_workflow_interceptors_wrap_each_activation() -> None:
     recording = RecordingWorkflowInterceptor()
     collector = InMemoryMetricsCollector()
-    worker = _worker(
-        workflow_interceptors=[recording, MetricsInterceptor(collector).workflow()]
-    )
+    worker = _worker(workflow_interceptors=[recording, MetricsInterceptor(collector).workflow()])
     engine = FakeEngine(intercepted_workflow, 5, worker=worker)
 
     await engine.activate()
@@ -143,7 +141,10 @@ async def test_workflow_interceptors_wrap_each_activation() -> None:
 
     assert engine.completed == 10
     assert recording.seen == [("intercepted-workflow", 5), ("intercepted-workflow", 5)]
-    # The first activation suspended: it neither completed nor failed.
-    assert collector.get_counter_total("workflow.started") == 2
-    assert collector.get_counter_total("workflow.completed") == 1
-    assert collector.get_counter_total("workflow.failed") == 0
+    # A run is counted once: the second activation ran it again from its
+    # history, and the first suspended, neither completing nor failing.
+    assert collector.get_counter_total("orcher.worker.workflow.started") == 1
+    assert collector.get_counter_total("orcher.worker.workflow.completed") == 1
+    assert collector.get_counter_total("orcher.worker.workflow.failed") == 0
+    (duration,) = collector.get_histogram("orcher.worker.workflow.duration")
+    assert duration.tags == {"workflow_type": "intercepted-workflow", "outcome": "completed"}

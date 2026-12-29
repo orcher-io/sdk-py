@@ -595,8 +595,9 @@ class TestLoggingConfig:
     def test_default_config(self) -> None:
         """Test default configuration."""
         config = LoggingConfig()
-        assert config.log_input is True
-        assert config.log_output is True
+        # Inputs and results can hold personal data: left out unless asked.
+        assert config.log_input is False
+        assert config.log_output is False
         assert config.log_duration is True
         assert config.max_input_length == 500
         assert config.max_output_length == 500
@@ -820,9 +821,9 @@ class TestInMemoryMetricsCollector:
         assert metrics.success_count == 2
         assert metrics.error_count == 1
         assert metrics.success_rate == pytest.approx(66.67, rel=0.01)
-        assert metrics.avg_duration_ms == 150.0
-        assert metrics.min_duration_ms == 100.0
-        assert metrics.max_duration_ms == 200.0
+        assert metrics.avg_duration == 150.0
+        assert metrics.min_duration == 100.0
+        assert metrics.max_duration == 200.0
 
     def test_task_execution_metrics(self) -> None:
         """Test task execution aggregation."""
@@ -835,7 +836,7 @@ class TestInMemoryMetricsCollector:
         assert metrics is not None
         assert metrics.total_count == 2
         assert metrics.success_count == 2
-        assert metrics.avg_duration_ms == 62.5
+        assert metrics.avg_duration == 62.5
 
     def test_clear(self) -> None:
         """Test clearing all metrics."""
@@ -870,12 +871,12 @@ class TestWorkflowMetricsInterceptor:
         await interceptor.intercept_execute(ctx, "input", next_fn)
 
         # Check counters
-        assert collector.get_counter_total("workflow.started") == 1
-        assert collector.get_counter_total("workflow.completed") == 1
-        assert collector.get_counter_total("workflow.failed") == 0
+        assert collector.get_counter_total("orcher.worker.workflow.started") == 1
+        assert collector.get_counter_total("orcher.worker.workflow.completed") == 1
+        assert collector.get_counter_total("orcher.worker.workflow.failed") == 0
 
         # Check histogram
-        histograms = collector.get_histogram("workflow.duration_ms")
+        histograms = collector.get_histogram("orcher.worker.workflow.duration")
         assert len(histograms) == 1
         assert histograms[0].value > 0
 
@@ -901,9 +902,9 @@ class TestWorkflowMetricsInterceptor:
         with pytest.raises(ValueError):
             await interceptor.intercept_execute(ctx, "input", next_fn)
 
-        assert collector.get_counter_total("workflow.started") == 1
-        assert collector.get_counter_total("workflow.completed") == 0
-        assert collector.get_counter_total("workflow.failed") == 1
+        assert collector.get_counter_total("orcher.worker.workflow.started") == 1
+        assert collector.get_counter_total("orcher.worker.workflow.completed") == 0
+        assert collector.get_counter_total("orcher.worker.workflow.failed") == 1
 
 
 class TestTaskMetricsInterceptor:
@@ -927,8 +928,8 @@ class TestTaskMetricsInterceptor:
 
         await interceptor.intercept_execute(ctx, "input", next_fn)
 
-        assert collector.get_counter_total("task.started") == 1
-        assert collector.get_counter_total("task.completed") == 1
+        assert collector.get_counter_total("orcher.worker.task.started") == 1
+        assert collector.get_counter_total("orcher.worker.task.completed") == 1
 
         metrics = collector.get_task_metrics("test_task")
         assert metrics is not None
@@ -950,7 +951,7 @@ class TestTaskMetricsInterceptor:
 
         await interceptor.on_retry(ctx, info, 2, 5)
 
-        assert collector.get_counter_total("task.retry") == 1
+        assert collector.get_counter_total("orcher.worker.task.retry") == 1
 
 
 class TestMetricsInterceptor:
@@ -1211,3 +1212,105 @@ class TestInterceptorIntegration:
             await chain.execute(ctx, "hello", target)
 
         assert cleanup_called is True
+
+
+class TestRunLevelMetricsAndLogging:
+    """A run is counted, timed and logged once, the same way in every SDK."""
+
+    @pytest.mark.asyncio
+    async def test_a_replayed_activation_is_not_counted_or_logged_as_a_start(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        collector = InMemoryMetricsCollector()
+        metrics = WorkflowMetricsInterceptor(collector)
+        logs = LoggingInterceptor().workflow()
+        ctx = InterceptorContext(
+            workflow_id="wf-1", run_id="run-1", workflow_type="Order", is_replaying=True
+        )
+
+        async def next_fn(data: Any) -> str:
+            return "done"
+
+        with caplog.at_level(logging.INFO, logger="orcher"):
+            await metrics.intercept_execute(ctx, "input", next_fn)
+            await logs.intercept_execute(ctx, "input", next_fn)
+
+        assert collector.get_counter_total("orcher.worker.workflow.started") == 0
+        assert collector.get_counter_total("orcher.worker.workflow.completed") == 1
+        messages = [r.getMessage() for r in caplog.records]
+        assert not any(m.startswith("Workflow started") for m in messages)
+        assert any(m.startswith("Workflow completed: Order") for m in messages)
+        assert not any("input" in m or "output" in m for m in messages)
+
+    @pytest.mark.asyncio
+    async def test_duration_counts_from_the_run_start_in_seconds(self) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        collector = InMemoryMetricsCollector()
+        interceptor = WorkflowMetricsInterceptor(collector)
+        ctx = InterceptorContext(
+            workflow_id="wf-1",
+            run_id="run-1",
+            workflow_type="Order",
+            run_started_at=datetime.now(UTC) - timedelta(seconds=90),
+        )
+
+        async def next_fn(data: Any) -> str:
+            return "done"
+
+        await interceptor.intercept_execute(ctx, None, next_fn)
+
+        (point,) = collector.get_histogram("orcher.worker.workflow.duration")
+        assert 90 <= point.value < 95
+        assert point.tags == {"workflow_type": "Order", "outcome": "completed"}
+
+    @pytest.mark.asyncio
+    async def test_cancelled_and_restarted_runs_are_not_failures(self) -> None:
+        from orcher.errors import ErrorCode
+        from orcher.errors.workflow import _RestartingFreshError
+
+        collector = InMemoryMetricsCollector()
+        interceptor = WorkflowMetricsInterceptor(collector)
+        ctx = InterceptorContext(workflow_id="wf-1", run_id="run-1", workflow_type="Order")
+
+        class WorkflowCanceledError(Exception):
+            code = ErrorCode.WORKFLOW_CANCELED
+
+        async def cancelled(data: Any) -> NoReturn:
+            raise WorkflowCanceledError()
+
+        async def restarted(data: Any) -> NoReturn:
+            raise _RestartingFreshError("fresh")
+
+        with pytest.raises(WorkflowCanceledError):
+            await interceptor.intercept_execute(ctx, None, cancelled)
+        with pytest.raises(_RestartingFreshError):
+            await interceptor.intercept_execute(ctx, None, restarted)
+
+        assert collector.get_counter_total("orcher.worker.workflow.failed") == 0
+        assert collector.get_counter_total("orcher.worker.workflow.completed") == 0
+        outcomes = [
+            p.tags["outcome"] for p in collector.get_histogram("orcher.worker.workflow.duration")
+        ]
+        assert outcomes == ["cancelled", "restarted_fresh"]
+
+    @pytest.mark.asyncio
+    async def test_metrics_carry_no_workflow_id(self) -> None:
+        collector = InMemoryMetricsCollector()
+        workflow = WorkflowMetricsInterceptor(collector)
+        task = TaskMetricsInterceptor(collector)
+        ctx = InterceptorContext(workflow_id="wf-1", run_id="run-1", workflow_type="Order")
+
+        async def next_fn(data: Any) -> str:
+            return "done"
+
+        await workflow.intercept_execute(ctx, None, next_fn)
+        await task.intercept_execute(ctx.with_task("charge", "t-1"), None, next_fn)
+
+        for points in (
+            collector.get_counter("orcher.worker.workflow.started"),
+            collector.get_counter("orcher.worker.task.started"),
+            collector.get_histogram("orcher.worker.task.duration"),
+        ):
+            for point in points:
+                assert "workflow_id" not in point.tags

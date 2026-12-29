@@ -178,3 +178,10 @@ class WorkflowSuspendedError(BaseException):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(f"Workflow suspended: {reason}")
+
+
+class _RestartingFreshError(WorkflowSuspendedError):
+    """Raised by ``restart_fresh``: the run ends, and a new one starts under
+    the same workflow ID. Suspension to the executor, which sends the restart
+    command; an end, with outcome ``restarted_fresh``, to interceptors that
+    tell the two apart."""

@@ -23,6 +23,26 @@ one session queue, so a per-session limit can't be kept, and sessions send no
 heartbeats. Remove them where you pass them. How many sessions a worker hosts
 is the worker's `max_sessions`.
 
+The built-in logging and metrics interceptors now follow the same rules as the
+other Orcher SDKs:
+
+- `LoggingInterceptor` leaves inputs and results out unless you pass
+  `log_input=True` or `log_output=True`, because they can hold personal data.
+  Durations are logged in seconds.
+- `MetricsInterceptor` names its metrics `orcher.worker.workflow.started`,
+  `.completed`, `.failed` and `.duration`, and `orcher.worker.task.started`,
+  `.completed`, `.failed`, `.retry` and `.duration`, in place of
+  `workflow.started`, `task.duration_ms` and so on. Durations are in seconds.
+  Metrics no longer carry the workflow ID, which made a new time series for
+  every run. They are labelled with the workflow type or task name, and
+  durations with the outcome as well. `workflow.suspended` is gone.
+- A workflow run is counted, timed and logged once, not once per activation.
+  Its duration counts from when the run started. A run that is cancelled or
+  restarted fresh is timed with that outcome, and counts as neither completed
+  nor failed.
+- `ExecutionMetrics` reads `total_duration`, `min_duration`, `max_duration`
+  and `avg_duration`, in seconds, in place of the `_ms` fields.
+
 ## 0.7.0
 
 `ctx.version` is removed, along with the `version` argument of `@workflow`
