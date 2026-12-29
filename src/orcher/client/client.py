@@ -21,6 +21,7 @@ from orcher.types import (
     WorkflowIdReusePolicy,
     WorkflowListPage,
     WorkflowStatus,
+    check_retry_policy,
 )
 
 __all__ = [
@@ -28,42 +29,17 @@ __all__ = [
 ]
 
 
-#: The attempts a retry policy allows when a dict leaves ``max_attempts`` out,
-#: the first one included: the SDK's documented ``RetryPolicy`` default.
-DEFAULT_MAX_ATTEMPTS = 3
-
-
-def _retry_policy(rp: RetryPolicy | dict[str, Any]) -> pb.RetryPolicy:
-    """A workflow retry policy as the client protocol carries it.
-
-    Accepts a ``RetryPolicy`` or a dict with millisecond intervals
-    (``initial_interval_ms``, ``max_interval_ms``). A dict that leaves
-    ``max_attempts`` out allows :data:`DEFAULT_MAX_ATTEMPTS`; 0 is unlimited.
-    """
-    if isinstance(rp, RetryPolicy):
-        return pb.RetryPolicy(
-            max_attempts=max(rp.max_attempts, 0),
-            initial_interval=_protocol.duration(rp.initial_interval),
-            max_interval=_protocol.duration(rp.max_interval),
-            backoff_coefficient=rp.backoff_coefficient,
-            non_retryable_errors=list(rp.non_retryable_error_types),
-        )
-    if isinstance(rp, dict):
-        policy = pb.RetryPolicy(
-            max_attempts=max(int(rp.get("max_attempts", DEFAULT_MAX_ATTEMPTS)), 0),
-            backoff_coefficient=float(rp.get("backoff_coefficient", 2.0)),
-            non_retryable_errors=list(rp.get("non_retryable_error_types", [])),
-        )
-        if rp.get("initial_interval_ms") is not None:
-            policy.initial_interval.CopyFrom(
-                _protocol.duration(timedelta(milliseconds=rp["initial_interval_ms"]))
-            )
-        if rp.get("max_interval_ms") is not None:
-            policy.max_interval.CopyFrom(
-                _protocol.duration(timedelta(milliseconds=rp["max_interval_ms"]))
-            )
-        return policy
-    raise TypeError(f"retry_policy must be a RetryPolicy or dict, got {type(rp).__name__}")
+def _retry_policy(rp: RetryPolicy) -> pb.RetryPolicy:
+    """A workflow retry policy as the client protocol carries it. 0 attempts
+    retries without limit."""
+    check_retry_policy(rp)
+    return pb.RetryPolicy(
+        max_attempts=max(rp.max_attempts, 0),
+        initial_interval=_protocol.duration(rp.initial_interval),
+        max_interval=_protocol.duration(rp.max_interval),
+        backoff_coefficient=rp.backoff_coefficient,
+        non_retryable_errors=list(rp.non_retryable_error_types),
+    )
 
 
 _ID_REUSE_POLICIES = {
@@ -435,7 +411,7 @@ class Client:
         workflow_id: str | None = None,
         task_queue: str | None = None,
         args: tuple[Any, ...] = (),
-        retry_policy: RetryPolicy | dict[str, Any] | None = None,
+        retry_policy: RetryPolicy | None = None,
         execution_timeout: timedelta | None = None,
         run_timeout: timedelta | None = None,
         task_timeout: timedelta | None = None,

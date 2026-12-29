@@ -22,6 +22,14 @@ two calls share a step, and waits a little before handing back an activation
 it could not process, in place of handing it back at once. Workflows written
 with this SDK never do the first, so there is nothing to change in your code.
 
+A retry policy is now always a `RetryPolicy`. The plain dict form is gone from
+`@task(retry_policy=...)`, `Client.start_workflow(retry_policy=...)` and the
+chained `retry_policy()` of task and child workflow calls. Its keys differed
+between them (`initial_interval_seconds` on a task, `initial_interval_ms` on a
+start) and an unknown key was ignored. A dict now raises a `TypeError` where it
+is given. Write `RetryPolicy(max_attempts=5, initial_interval=timedelta(seconds=2))`
+in its place. `@task(retry=5)` still works.
+
 `SessionOptions.max_concurrent_tasks` and `SessionOptions.heartbeat_interval`
 are removed. They were deprecated and did nothing: a worker's sessions share
 one session queue, so a per-session limit can't be kept, and sessions send no

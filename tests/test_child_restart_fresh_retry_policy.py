@@ -161,4 +161,5 @@ async def test_a_retry_policy_that_is_not_a_retry_policy_is_refused() -> None:
     worker = Worker(WorkerConfig(server_url="http://localhost:50051", task_queue="q"))
     worker._workflow_handlers[name] = GlobalRegistry.get_instance().get_workflow(name)
     await answered(worker, _activation(name))
-    assert ctx_calls == ["retry_policy must be a RetryPolicy, not dict"]
+    assert len(ctx_calls) == 1
+    assert ctx_calls[0].startswith("retry_policy must be a RetryPolicy, not dict")

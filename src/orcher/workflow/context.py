@@ -25,7 +25,7 @@ from typing import (
 
 from orcher._internal.arguments import pack_arguments
 from orcher._internal.priority import check_priority
-from orcher.types import DEFAULT_MAX_ATTEMPTS, RetryPolicy, WorkflowExecution
+from orcher.types import RetryPolicy, WorkflowExecution, check_retry_policy
 from orcher.workflow.child import ChildWorkflowHandle
 from orcher.workflow.child_call import (
     ChildWorkflowCall,
@@ -88,31 +88,12 @@ def _workflow_retry_policy(rp: RetryPolicy | None) -> dict | None:
 
 
 def _normalize_retry_policy(rp: Any) -> dict | None:
-    """Convert a retry policy into the shape sdk-core expects.
-
-    Accepts a ``RetryPolicy`` dataclass or the plain dict form used by
-    ``@task(retry_policy=...)``. The dict accepts ``max_attempts`` plus optional
-    ``initial_interval_seconds``, ``max_interval_seconds``, ``backoff_coefficient``
-    and ``non_retryable_errors``; missing keys fall back to defaults. Any other
-    value yields ``None`` (the engine default applies).
-    """
+    """A task's retry policy in the shape sdk-core expects. ``None`` sends no
+    policy, and the engine's default applies."""
     if rp is None:
         return None
-    if isinstance(rp, RetryPolicy):
-        return _retry_policy_to_dict(rp)
-    if isinstance(rp, dict):
-        return {
-            "max_attempts": int(rp.get("max_attempts", DEFAULT_MAX_ATTEMPTS)),
-            "initial_interval": _duration_parts(
-                timedelta(seconds=float(rp.get("initial_interval_seconds", 1)))
-            ),
-            "max_interval": _duration_parts(
-                timedelta(seconds=float(rp.get("max_interval_seconds", 60)))
-            ),
-            "backoff_coefficient": float(rp.get("backoff_coefficient", 2.0)),
-            "non_retryable_errors": list(rp.get("non_retryable_errors", [])),
-        }
-    return None
+    check_retry_policy(rp)
+    return _retry_policy_to_dict(rp)
 
 
 def _random_seed(workflow_id: str, run_id: str) -> int:

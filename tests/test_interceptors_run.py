@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from orcher import TaskContext, WorkflowContext, task, workflow
+from orcher import RetryPolicy, TaskContext, WorkflowContext, task, workflow
 from orcher.interceptors.base import (
     ExecutionInfo,
     InterceptorContext,
@@ -29,7 +29,7 @@ from orcher.worker.worker import Worker
 from tests.support.fake_engine import FakeEngine
 
 
-@task(name="intercepted-double", retry_policy={"max_attempts": 4})
+@task(name="intercepted-double", retry_policy=RetryPolicy(max_attempts=4))
 async def double(ctx: TaskContext, n: int) -> int:
     return n * 2
 

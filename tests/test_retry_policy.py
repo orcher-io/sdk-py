@@ -7,13 +7,15 @@ retry policy or in-process retry helper of its own.
 These tests guarantee:
   * there is one canonical type, and ``orcher.errors`` does not export one;
   * a ``RetryPolicy`` serializes to the dict the engine expects;
-  * a ``@task(retry_policy={...})`` dict is read with the documented
-    ``*_seconds`` keys, so interval units cannot silently drift.
+  * a plain dict, or anything else that is not a ``RetryPolicy``, is refused
+    where it is given, rather than read with keys of its own.
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
+
+import pytest
 
 import orcher
 from orcher import RetryPolicy
@@ -92,43 +94,33 @@ class TestDurableNormalization:
         assert _normalize_retry_policy(None) is None
 
 
-class TestTaskDictUnitContract:
-    """A @task(retry_policy={...}) dict is read with the keys the decorator documents.
+class TestOnlyRetryPolicyIsTaken:
+    """A retry policy is a ``RetryPolicy``: a dict fails where it is written,
+    instead of being read with keys that differ between calls."""
 
-    The keys carry the unit (``*_seconds``), so a mismatch would be a silent
-    unit error rather than a failure."""
+    def test_a_task_refuses_a_dict(self) -> None:
+        with pytest.raises(TypeError, match="RetryPolicy"):
 
-    def test_documented_seconds_keys_are_honored(self) -> None:
-        rp = {
-            "max_attempts": 4,
-            "initial_interval_seconds": 5,
-            "max_interval_seconds": 45,
-            "backoff_coefficient": 1.5,
-            "non_retryable_errors": ["KeyError"],
-        }
-        out = _normalize_retry_policy(rp)
-        assert out == {
-            "max_attempts": 4,
-            "initial_interval": {"secs": 5, "nanos": 0},
-            "max_interval": {"secs": 45, "nanos": 0},
-            "backoff_coefficient": 1.5,
-            "non_retryable_errors": ["KeyError"],
-        }
+            @orcher.task(name="charge-card-dict", retry_policy={"max_attempts": 4})  # type: ignore[arg-type]
+            async def charge(ctx, amount: int) -> int:  # noqa: ANN001
+                return amount
 
-    def test_fractional_seconds_keys_keep_their_precision(self) -> None:
-        out = _normalize_retry_policy(
-            {"initial_interval_seconds": 0.5, "max_interval_seconds": 1.5}
-        )
-        assert out["initial_interval"] == {"secs": 0, "nanos": 500_000_000}
-        assert out["max_interval"] == {"secs": 1, "nanos": 500_000_000}
+    def test_the_context_refuses_a_dict(self) -> None:
+        with pytest.raises(TypeError, match="RetryPolicy"):
+            _normalize_retry_policy({"max_attempts": 4})
 
-    def test_retry_shorthand_dict_uses_defaults(self) -> None:
-        # `@task(retry=N)` becomes {"max_attempts": N}; intervals fall back to defaults.
-        out = _normalize_retry_policy({"max_attempts": 7})
-        assert out["max_attempts"] == 7
-        assert out["initial_interval"] == {"secs": 1, "nanos": 0}
-        assert out["max_interval"] == {"secs": 60, "nanos": 0}
-        assert out["backoff_coefficient"] == 2.0
+    def test_a_task_call_refuses_a_dict(self) -> None:
+        from orcher.workflow.task_call import TaskCall
+
+        call = TaskCall(lambda options: None)  # type: ignore[arg-type,return-value]
+        with pytest.raises(TypeError, match="RetryPolicy"):
+            call.retry_policy({"max_attempts": 4})  # type: ignore[arg-type]
+
+    def test_the_client_refuses_a_dict(self) -> None:
+        from orcher.client.client import _retry_policy
+
+        with pytest.raises(TypeError, match="RetryPolicy"):
+            _retry_policy({"max_attempts": 4})  # type: ignore[arg-type]
 
 
 class TestTaskDecoratorAcceptsRetryPolicy:
@@ -150,12 +142,12 @@ class TestTaskDecoratorAcceptsRetryPolicy:
         assert out["max_attempts"] == 6
         assert out["initial_interval"] == {"secs": 3, "nanos": 0}
 
-    def test_task_retry_shorthand_sets_dict(self) -> None:
+    def test_task_retry_shorthand_sets_a_policy(self) -> None:
         @orcher.task(name="charge-card-b4-retry", retry=3)
         async def charge(ctx, amount: int) -> int:  # noqa: ANN001
             return amount
 
-        assert charge.__orcher_task_retry_policy__ == {"max_attempts": 3}
+        assert charge.__orcher_task_retry_policy__ == RetryPolicy(max_attempts=3)
 
 
 class TestOmittedMaxAttempts:
@@ -167,8 +159,9 @@ class TestOmittedMaxAttempts:
         assert DEFAULT_MAX_ATTEMPTS == 3
         assert RetryPolicy().max_attempts == DEFAULT_MAX_ATTEMPTS
 
-    def test_task_dict_without_count_takes_the_default(self) -> None:
-        assert _normalize_retry_policy({"initial_interval_seconds": 2})["max_attempts"] == 3
+    def test_a_policy_without_count_takes_the_default(self) -> None:
+        policy = RetryPolicy(initial_interval=timedelta(seconds=2))
+        assert _normalize_retry_policy(policy)["max_attempts"] == 3
 
     def test_kernel_task_policy_without_count_takes_the_default(self) -> None:
         from orcher.worker.activation import _retry_policy

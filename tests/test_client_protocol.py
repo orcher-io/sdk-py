@@ -63,11 +63,9 @@ def test_a_start_sends_every_option_and_names_the_run() -> None:
 
 @pytest.mark.parametrize(
     "policy,attempts",
-    [({}, 3), ({"max_attempts": 0}, 0), ({"max_attempts": 5}, 5)],
+    [(RetryPolicy(), 3), (RetryPolicy(max_attempts=0), 0), (RetryPolicy(max_attempts=5), 5)],
 )
-def test_a_dict_retry_policy_defaults_to_three_attempts(
-    policy: dict[str, Any], attempts: int
-) -> None:
+def test_a_retry_policy_defaults_to_three_attempts(policy: RetryPolicy, attempts: int) -> None:
     connection = FakeConnection(started())
     run(client_on(connection).start_workflow("checkout", retry_policy=policy))
     assert connection.calls[0].start_workflow.retry_policy.max_attempts == attempts
