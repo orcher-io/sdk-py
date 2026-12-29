@@ -128,3 +128,16 @@ async def test_the_run_span_carries_its_outcome_and_a_cancel_is_not_an_error() -
     assert spans["run-cancel"].status.status_code == StatusCode.UNSET
     assert spans["run-fail"].attributes["orcher.outcome"] == "failed"
     assert spans["run-fail"].status.status_code == StatusCode.ERROR
+
+
+@pytest.mark.asyncio
+async def test_a_run_inside_another_span_still_has_its_own_trace() -> None:
+    exporter, tracer = _traced(RunIdGenerator())
+    with tracer.start_as_current_span("outside"):
+        await _run_once(tracer)
+
+    trace_id, span_id = run_trace_ids("run-1")
+    run = next(s for s in exporter.get_finished_spans() if s.name == "workflow.order")
+    assert run.context.trace_id == trace_id
+    assert run.context.span_id == span_id
+    assert run.parent is None

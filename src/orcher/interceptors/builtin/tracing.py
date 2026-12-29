@@ -48,9 +48,11 @@ _trace_module: Any = None
 _SpanKind: Any = None
 _Status: Any = None
 _StatusCode: Any = None
+_Context: Any = None
 
 try:
     from opentelemetry import trace as _trace_mod  # type: ignore[import-not-found]
+    from opentelemetry.context import Context as _OtelContext  # type: ignore[import-not-found]
     from opentelemetry.trace import SpanKind, Status, StatusCode  # type: ignore[import-not-found]
 
     OTEL_AVAILABLE = True
@@ -58,6 +60,7 @@ try:
     _SpanKind = SpanKind
     _Status = Status
     _StatusCode = StatusCode
+    _Context = _OtelContext
 except ImportError:
     pass
 
@@ -194,7 +197,9 @@ class WorkflowTracingInterceptor(WorkflowInterceptor):
         try:
             span = self._tracer.start_span(
                 span_name,
-                context=None if uses_run_ids else _run_parent(context.run_id),
+                # An empty context, not None: None would make whatever span is
+                # current the parent, and the run would join that trace.
+                context=_Context() if uses_run_ids else _run_parent(context.run_id),
                 kind=_SpanKind.INTERNAL,
                 start_time=_nanos(context.run_started_at),
             )
