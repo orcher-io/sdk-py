@@ -552,6 +552,7 @@ class ContractProbe:
         read = await ctx.state.get("value")
         return {"write_ok": read == value, "value": read}
 
+
 @task(name="timeouts_echo_task")
 async def timeouts_echo_task(ctx: TaskContext) -> dict:
     """Report the heartbeat timeout this task was actually given.
@@ -565,9 +566,8 @@ async def timeouts_echo_task(ctx: TaskContext) -> dict:
 
 @workflow(name="task_timeouts_echo")
 async def task_timeouts_echo(ctx: WorkflowContext) -> dict:
-    return await ctx.execute_task(
-        timeouts_echo_task, heartbeat_timeout=timedelta(seconds=15)
-    )
+    return await ctx.execute_task(timeouts_echo_task, heartbeat_timeout=timedelta(seconds=15))
+
 
 @workflow(name="typed_failure")
 async def typed_failure(ctx: WorkflowContext) -> dict:
@@ -577,10 +577,7 @@ async def typed_failure(ctx: WorkflowContext) -> dict:
     the workflow failed is not enough: a failure the engine cannot parse also
     counts as a failure.
     """
-    raise WorkflowError.execution_failed(
-        "typed_failure", "deliberate contract failure"
-    )
-
+    raise WorkflowError.execution_failed("typed_failure", "deliberate contract failure")
 
 
 # How many times this worker process has started the task, by workflow id. A
@@ -736,6 +733,7 @@ async def task_timeout_terminal(ctx: WorkflowContext) -> dict:
             "timed_out": "timed out" in str(e).lower(),
         }
     return {"caught": False, "task_type": "", "timed_out": False}
+
 
 @workflow(name="report_attempt")
 async def report_attempt(ctx: WorkflowContext) -> dict:
@@ -1012,3 +1010,38 @@ async def several_arguments(
         "workflow_received": {"name": name, "count": count, "tags": tags, "gift": gift},
         "task_received": task_received,
     }
+
+
+@workflow(name="child_waits_for_event")
+async def child_waits_for_event(ctx: WorkflowContext) -> Any:
+    """Wait for one `contract_event` and return its payload."""
+    return await ctx.wait_for_event("contract_event")
+
+
+@workflow(name="parent_sends_every_child_an_event")
+async def parent_sends_every_child_an_event(ctx: WorkflowContext, children: int) -> dict:
+    """Start `children` children, send each one `contract_event` carrying its
+    index in the same turn, and return what each child received, in order."""
+    started = [await ctx.start_child_workflow("child_waits_for_event") for _ in range(children)]
+    for i, child in enumerate(started):
+        await child.send_event("contract_event", i)
+    return {"received": [await child.result() for child in started]}
+
+
+@workflow(name="child_waits_for_three_events")
+async def child_waits_for_three_events(ctx: WorkflowContext) -> dict:
+    """Wait for `first`, `second` and `third`, in that order, and return their
+    payloads."""
+    return {"received": [await ctx.wait_for_event(name) for name in ("first", "second", "third")]}
+
+
+@workflow(name="parent_sends_one_child_three_events")
+async def parent_sends_one_child_three_events(ctx: WorkflowContext) -> Any:
+    """Send one child `first` and `second` in one turn, sleep a second, send
+    `third`, and return what the child received."""
+    child = await ctx.start_child_workflow("child_waits_for_three_events")
+    await child.send_event("first", 1)
+    await child.send_event("second", 2)
+    await ctx.sleep(timedelta(seconds=1))
+    await child.send_event("third", 3)
+    return await child.result()
