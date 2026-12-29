@@ -1,5 +1,6 @@
 """Base interceptor classes and the context passed to them."""
 
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -17,6 +18,16 @@ __all__ = [
 
 # Calls the next interceptor in the chain, or the workflow or task itself.
 NextFn = Callable[[Any], Awaitable[Any]]
+
+
+def run_seconds(context: "InterceptorContext", activation_start: float) -> float:
+    """How long the run has taken: since it started, by the engine's clock,
+    when that is known; otherwise since this activation began."""
+    started = context.run_started_at
+    if started is not None:
+        now = datetime.now(started.tzinfo) if started.tzinfo else datetime.now()
+        return max(0.0, (now - started).total_seconds())
+    return time.perf_counter() - activation_start
 
 
 @dataclass
@@ -41,6 +52,15 @@ class InterceptorContext:
     # Timing
     start_time: datetime = field(default_factory=datetime.now)
 
+    # Whether this activation runs the workflow again from its history: a
+    # run is started once, and runs again on later activations of workers
+    # that don't hold it. Always False for tasks.
+    is_replaying: bool = False
+
+    # When the run started, by the engine's clock, if known: what a workflow's
+    # duration counts from, across all its activations.
+    run_started_at: datetime | None = None
+
     # Free-form values that interceptors share with each other.
     attributes: dict[str, Any] = field(default_factory=dict)
 
@@ -56,6 +76,7 @@ class InterceptorContext:
             task_name=task_name,
             task_id=task_id,
             start_time=datetime.now(),
+            run_started_at=self.run_started_at,
             attributes=dict(self.attributes),
             parent=self,
         )

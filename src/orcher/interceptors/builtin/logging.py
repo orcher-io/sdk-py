@@ -4,23 +4,31 @@ import logging
 import time
 from typing import Any
 
+from orcher.errors import ErrorCode
+from orcher.errors.workflow import _RestartingFreshError
 from orcher.interceptors.base import (
     ExecutionInfo,
     InterceptorContext,
     NextFn,
     TaskInterceptor,
     WorkflowInterceptor,
+    run_seconds,
 )
 
 
 class LoggingConfig:
-    """Configuration for logging interceptors."""
+    """Configuration for logging interceptors.
+
+    Inputs and results are left out unless ``log_input`` or ``log_output`` is
+    set, because they can hold personal data, and data the worker encrypts for
+    the engine.
+    """
 
     def __init__(
         self,
         *,
-        log_input: bool = True,
-        log_output: bool = True,
+        log_input: bool = False,
+        log_output: bool = False,
         log_duration: bool = True,
         max_input_length: int = 500,
         max_output_length: int = 500,
@@ -60,38 +68,54 @@ class WorkflowLoggingInterceptor(WorkflowInterceptor):
     ) -> Any:
         logger = self._config.logger
         workflow_type = context.workflow_type
-        workflow_id = context.workflow_id
+        ids = f"(id={context.workflow_id}, run={context.run_id})"
 
-        input_str = ""
-        if self._config.log_input:
-            input_str = f" input={_truncate(input_data, self._config.max_input_length)}"
-        logger.info(f"Workflow started: {workflow_type} (id={workflow_id}){input_str}")
+        # A run is started once: an activation that runs it again from its
+        # history writes no start line.
+        if not context.is_replaying:
+            input_str = ""
+            if self._config.log_input:
+                input_str = f" input={_truncate(input_data, self._config.max_input_length)}"
+            logger.info(f"Workflow started: {workflow_type} {ids}{input_str}")
 
         start_time = time.perf_counter()
         try:
             result = await next_fn(input_data)
-
-            duration_ms = (time.perf_counter() - start_time) * 1000
-            output_str = ""
-            duration_str = ""
-            if self._config.log_output:
-                output_str = f" output={_truncate(result, self._config.max_output_length)}"
-            if self._config.log_duration:
-                duration_str = f" duration={duration_ms:.2f}ms"
+        except _RestartingFreshError:
             logger.info(
-                f"Workflow completed: {workflow_type} (id={workflow_id}){output_str}{duration_str}"
-            )
-
-            return result
-        except Exception as e:
-            duration_ms = (time.perf_counter() - start_time) * 1000
-            duration_str = ""
-            if self._config.log_duration:
-                duration_str = f" duration={duration_ms:.2f}ms"
-            logger.error(
-                f"Workflow failed: {workflow_type} (id={workflow_id}) error={e}{duration_str}"
+                f"Workflow restarted fresh: {workflow_type} {ids}"
+                f"{self._duration(context, start_time)}"
             )
             raise
+        except Exception as e:
+            cancelled = getattr(e, "code", None) == ErrorCode.WORKFLOW_CANCELED
+            if cancelled:
+                logger.info(
+                    f"Workflow cancelled: {workflow_type} {ids}"
+                    f"{self._duration(context, start_time)}"
+                )
+            else:
+                logger.error(
+                    f"Workflow failed: {workflow_type} {ids} error={e}"
+                    f"{self._duration(context, start_time)}"
+                )
+            raise
+        # A run waiting for work raises WorkflowSuspendedError, a
+        # BaseException, and writes nothing: it has not ended.
+
+        output_str = ""
+        if self._config.log_output:
+            output_str = f" output={_truncate(result, self._config.max_output_length)}"
+        logger.info(
+            f"Workflow completed: {workflow_type} {ids}{output_str}"
+            f"{self._duration(context, start_time)}"
+        )
+        return result
+
+    def _duration(self, context: InterceptorContext, start_time: float) -> str:
+        if not self._config.log_duration:
+            return ""
+        return f" duration={run_seconds(context, start_time):.3f}s"
 
 
 class TaskLoggingInterceptor(TaskInterceptor):
@@ -123,23 +147,23 @@ class TaskLoggingInterceptor(TaskInterceptor):
         try:
             result = await next_fn(input_data)
 
-            duration_ms = (time.perf_counter() - start_time) * 1000
+            duration = time.perf_counter() - start_time
             output_str = ""
             duration_str = ""
             if self._config.log_output:
                 output_str = f" output={_truncate(result, self._config.max_output_length)}"
             if self._config.log_duration:
-                duration_str = f" duration={duration_ms:.2f}ms"
+                duration_str = f" duration={duration:.3f}s"
             logger.info(
                 f"Task completed: {task_name} (workflow={workflow_id}){output_str}{duration_str}"
             )
 
             return result
         except Exception as e:
-            duration_ms = (time.perf_counter() - start_time) * 1000
+            duration = time.perf_counter() - start_time
             duration_str = ""
             if self._config.log_duration:
-                duration_str = f" duration={duration_ms:.2f}ms"
+                duration_str = f" duration={duration:.3f}s"
             logger.error(
                 f"Task failed: {task_name} (workflow={workflow_id}) error={e}{duration_str}"
             )
@@ -166,7 +190,7 @@ class LoggingInterceptor:
     Both interceptors share one configuration.
 
     Example usage:
-        logging_interceptor = LoggingInterceptor(log_input=True, log_output=True)
+        logging_interceptor = LoggingInterceptor()
         service = (
             Worker.builder()
             .workflow_interceptor(logging_interceptor.workflow())
@@ -178,8 +202,8 @@ class LoggingInterceptor:
     def __init__(
         self,
         *,
-        log_input: bool = True,
-        log_output: bool = True,
+        log_input: bool = False,
+        log_output: bool = False,
         log_duration: bool = True,
         max_input_length: int = 500,
         max_output_length: int = 500,

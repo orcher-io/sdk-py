@@ -1893,9 +1893,9 @@ class WorkflowContext:
             }
         )
 
-        from orcher.errors import WorkflowSuspendedError
+        from orcher.errors.workflow import _RestartingFreshError
 
-        raise WorkflowSuspendedError("Restarting workflow with fresh history")
+        raise _RestartingFreshError("Restarting workflow with fresh history")
 
     # ── Internal helpers ─────────────────────────────────────────────
 

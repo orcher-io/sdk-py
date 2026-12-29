@@ -5,13 +5,15 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-from orcher.errors import WorkflowSuspendedError
+from orcher.errors import ErrorCode, WorkflowSuspendedError
+from orcher.errors.workflow import _RestartingFreshError
 from orcher.interceptors.base import (
     ExecutionInfo,
     InterceptorContext,
     NextFn,
     TaskInterceptor,
     WorkflowInterceptor,
+    run_seconds,
 )
 
 
@@ -27,21 +29,24 @@ class MetricPoint:
 
 @dataclass
 class ExecutionMetrics:
-    """Aggregated execution metrics for one workflow type or task name."""
+    """Aggregated execution metrics for one workflow type or task name.
+
+    Durations are in seconds.
+    """
 
     total_count: int = 0
     success_count: int = 0
     error_count: int = 0
-    total_duration_ms: float = 0.0
-    min_duration_ms: float = float("inf")
-    max_duration_ms: float = 0.0
+    total_duration: float = 0.0
+    min_duration: float = float("inf")
+    max_duration: float = 0.0
 
     @property
-    def avg_duration_ms(self) -> float:
-        """Average duration in milliseconds."""
+    def avg_duration(self) -> float:
+        """Average duration in seconds."""
         if self.total_count == 0:
             return 0.0
-        return self.total_duration_ms / self.total_count
+        return self.total_duration / self.total_count
 
     @property
     def success_rate(self) -> float:
@@ -50,16 +55,16 @@ class ExecutionMetrics:
             return 0.0
         return (self.success_count / self.total_count) * 100
 
-    def record(self, duration_ms: float, success: bool) -> None:
-        """Record an execution."""
+    def record(self, duration: float, success: bool) -> None:
+        """Record an execution that took ``duration`` seconds."""
         self.total_count += 1
         if success:
             self.success_count += 1
         else:
             self.error_count += 1
-        self.total_duration_ms += duration_ms
-        self.min_duration_ms = min(self.min_duration_ms, duration_ms)
-        self.max_duration_ms = max(self.max_duration_ms, duration_ms)
+        self.total_duration += duration
+        self.min_duration = min(self.min_duration, duration)
+        self.max_duration = max(self.max_duration, duration)
 
 
 class MetricsCollector(ABC):
@@ -165,24 +170,24 @@ class InMemoryMetricsCollector(MetricsCollector):
     def record_workflow_execution(
         self,
         workflow_type: str,
-        duration_ms: float,
+        duration: float,
         success: bool,
     ) -> None:
-        """Record a workflow execution."""
+        """Record a workflow run that took ``duration`` seconds."""
         if workflow_type not in self._workflow_metrics:
             self._workflow_metrics[workflow_type] = ExecutionMetrics()
-        self._workflow_metrics[workflow_type].record(duration_ms, success)
+        self._workflow_metrics[workflow_type].record(duration, success)
 
     def record_task_execution(
         self,
         task_name: str,
-        duration_ms: float,
+        duration: float,
         success: bool,
     ) -> None:
-        """Record a task execution."""
+        """Record a task attempt that took ``duration`` seconds."""
         if task_name not in self._task_metrics:
             self._task_metrics[task_name] = ExecutionMetrics()
-        self._task_metrics[task_name].record(duration_ms, success)
+        self._task_metrics[task_name].record(duration, success)
 
     def get_workflow_metrics(self, workflow_type: str) -> ExecutionMetrics | None:
         """Get metrics for a workflow type."""
@@ -209,8 +214,27 @@ class InMemoryMetricsCollector(MetricsCollector):
         self._task_metrics.clear()
 
 
+# Metric names, the same in every Orcher SDK.
+WORKFLOW_STARTED = "orcher.worker.workflow.started"
+WORKFLOW_COMPLETED = "orcher.worker.workflow.completed"
+WORKFLOW_FAILED = "orcher.worker.workflow.failed"
+WORKFLOW_DURATION = "orcher.worker.workflow.duration"
+TASK_STARTED = "orcher.worker.task.started"
+TASK_COMPLETED = "orcher.worker.task.completed"
+TASK_FAILED = "orcher.worker.task.failed"
+TASK_RETRY = "orcher.worker.task.retry"
+TASK_DURATION = "orcher.worker.task.duration"
+
+
 class WorkflowMetricsInterceptor(WorkflowInterceptor):
-    """Interceptor that collects metrics for workflow executions."""
+    """Interceptor that counts and times workflow runs.
+
+    A run is counted once, however many activations it takes: started on the
+    activation that begins it, and completed or failed on the one that ends
+    it. Its duration, in seconds, runs from when the run started. Labels are
+    the workflow type and, on the duration, the outcome, never the workflow
+    ID, which would make a new time series for every run.
+    """
 
     def __init__(self, collector: MetricsCollector) -> None:
         self._collector = collector
@@ -226,50 +250,61 @@ class WorkflowMetricsInterceptor(WorkflowInterceptor):
         next_fn: NextFn,
     ) -> Any:
         workflow_type = context.workflow_type
-        tags = {
-            "workflow_type": workflow_type,
-            "workflow_id": context.workflow_id,
-        }
+        tags = {"orcher.workflow.type": workflow_type}
 
-        self._collector.record_counter("workflow.started", tags=tags)
+        if not context.is_replaying:
+            self._collector.record_counter(WORKFLOW_STARTED, tags=tags)
 
         start_time = time.perf_counter()
         try:
             result = await next_fn(input_data)
+        except _RestartingFreshError:
+            self._record_end(context, tags, start_time, "restarted_fresh")
+            raise
         except WorkflowSuspendedError:
-            # The activation is waiting for work to finish: it neither
-            # completed nor failed.
-            self._collector.record_counter("workflow.suspended", tags=tags)
+            # The run is waiting for work to finish: it has not ended.
             raise
-        except BaseException:
-            self._record_end(workflow_type, tags, start_time, success=False)
+        except BaseException as e:
+            cancelled = getattr(e, "code", None) == ErrorCode.WORKFLOW_CANCELED
+            self._record_end(context, tags, start_time, "cancelled" if cancelled else "failed")
             raise
-        self._record_end(workflow_type, tags, start_time, success=True)
+        self._record_end(context, tags, start_time, "completed")
         return result
 
     def _record_end(
-        self, workflow_type: str, tags: dict[str, str], start_time: float, *, success: bool
+        self,
+        context: InterceptorContext,
+        tags: dict[str, str],
+        start_time: float,
+        outcome: str,
     ) -> None:
-        duration_ms = (time.perf_counter() - start_time) * 1000
-
-        if success:
-            self._collector.record_counter("workflow.completed", tags=tags)
-        else:
-            self._collector.record_counter("workflow.failed", tags=tags)
-
+        """A run ended. One cancelled or restarted fresh is timed with that
+        outcome, and counted neither completed nor failed."""
+        duration = run_seconds(context, start_time)
+        if outcome == "completed":
+            self._collector.record_counter(WORKFLOW_COMPLETED, tags=tags)
+        elif outcome == "failed":
+            self._collector.record_counter(WORKFLOW_FAILED, tags=tags)
         self._collector.record_histogram(
-            "workflow.duration_ms",
-            duration_ms,
-            tags=tags,
+            WORKFLOW_DURATION, duration, tags={**tags, "orcher.outcome": outcome}
         )
 
         # Only the in-memory collector keeps per-type aggregates.
-        if isinstance(self._collector, InMemoryMetricsCollector):
-            self._collector.record_workflow_execution(workflow_type, duration_ms, success)
+        if isinstance(self._collector, InMemoryMetricsCollector) and outcome in (
+            "completed",
+            "failed",
+        ):
+            self._collector.record_workflow_execution(
+                context.workflow_type, duration, outcome == "completed"
+            )
 
 
 class TaskMetricsInterceptor(TaskInterceptor):
-    """Interceptor that collects metrics for task executions."""
+    """Interceptor that counts and times task attempts.
+
+    Labels are the task name and, on the duration, the outcome. Durations are
+    in seconds.
+    """
 
     def __init__(self, collector: MetricsCollector) -> None:
         self._collector = collector
@@ -285,12 +320,9 @@ class TaskMetricsInterceptor(TaskInterceptor):
         next_fn: NextFn,
     ) -> Any:
         task_name = context.task_name or "unknown"
-        tags = {
-            "task_name": task_name,
-            "workflow_id": context.workflow_id,
-        }
+        tags = {"orcher.task.name": task_name}
 
-        self._collector.record_counter("task.started", tags=tags)
+        self._collector.record_counter(TASK_STARTED, tags=tags)
 
         start_time = time.perf_counter()
         success = False
@@ -299,22 +331,17 @@ class TaskMetricsInterceptor(TaskInterceptor):
             success = True
             return result
         finally:
-            duration_ms = (time.perf_counter() - start_time) * 1000
-
-            if success:
-                self._collector.record_counter("task.completed", tags=tags)
-            else:
-                self._collector.record_counter("task.failed", tags=tags)
-
+            duration = time.perf_counter() - start_time
+            self._collector.record_counter(TASK_COMPLETED if success else TASK_FAILED, tags=tags)
             self._collector.record_histogram(
-                "task.duration_ms",
-                duration_ms,
-                tags=tags,
+                TASK_DURATION,
+                duration,
+                tags={**tags, "orcher.outcome": "completed" if success else "failed"},
             )
 
             # Only the in-memory collector keeps per-type aggregates.
             if isinstance(self._collector, InMemoryMetricsCollector):
-                self._collector.record_task_execution(task_name, duration_ms, success)
+                self._collector.record_task_execution(task_name, duration, success)
 
     async def on_retry(
         self,
@@ -323,13 +350,10 @@ class TaskMetricsInterceptor(TaskInterceptor):
         attempt: int,
         max_attempts: int,
     ) -> None:
-        """Record retry metrics."""
-        task_name = context.task_name or "unknown"
-        tags = {
-            "task_name": task_name,
-            "attempt": str(attempt),
-        }
-        self._collector.record_counter("task.retry", tags=tags)
+        """Count a retried attempt."""
+        self._collector.record_counter(
+            TASK_RETRY, tags={"orcher.task.name": context.task_name or "unknown"}
+        )
 
 
 class MetricsInterceptor:
@@ -348,6 +372,7 @@ class MetricsInterceptor:
         # Later, query metrics:
         workflow_metrics = collector.get_workflow_metrics("MyWorkflow")
         print(f"Success rate: {workflow_metrics.success_rate}%")
+        print(f"Average: {workflow_metrics.avg_duration:.3f} s")
     """
 
     def __init__(self, collector: MetricsCollector | None = None) -> None:
