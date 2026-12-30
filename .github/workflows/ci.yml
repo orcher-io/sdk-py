@@ -117,6 +117,11 @@ jobs:
         run: python -c "import orcher._native"
       - name: Test
         run: python -m pytest -rs
+      - name: Replay the recorded runs
+        # Each recorded activation must still get the answer it got when it
+        # was recorded (contract/replay). A change meant to alter an answer
+        # re-records them with --bless.
+        run: PYTHONPATH=contract python contract/replay_check.py
       - name: Test with live runs
         # Every run the tests drive through activations again, its code held
         # between them and sent only its new outcomes (orcher.worker.live).
