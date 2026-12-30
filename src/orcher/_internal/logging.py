@@ -123,4 +123,7 @@ def _write_core_logs(native: object, core: logging.Logger) -> None:
         if line is None:
             continue
         level, target, text = line
-        core.log(_PYTHON_LEVELS.get(level, logging.DEBUG), text, extra={"target": target})
+        try:
+            core.log(_PYTHON_LEVELS.get(level, logging.DEBUG), text, extra={"target": target})
+        except Exception:  # noqa: BLE001 - a logger that raises loses its line, not the others
+            continue
