@@ -185,6 +185,11 @@ class LiveWaits:
     in the order they parked, and each looks again for its outcome, parking
     again if it has none. Waking all of them keeps the order in which the
     code moves on the order its calls were made in.
+
+    A call that waits for its turn at a known place in the run's order parks
+    on that place: handing the code that place wakes it, and not the calls
+    waiting for other places, so handing out the outcomes of a thousand
+    parallel branches wakes each branch once.
     """
 
     def __init__(self, loop: RunLoop, outer: asyncio.AbstractEventLoop) -> None:
@@ -192,18 +197,40 @@ class LiveWaits:
         # The worker's own loop, where closures run.
         self.outer = outer
         self._parked: list[asyncio.Future[None]] = []
+        # The calls parked on a place in the run's order, by that place.
+        self._parked_at: dict[int, list[asyncio.Future[None]]] = {}
         self.evicted = False
         self._stop: Callable[[], BaseException] = RunEvicted
 
-    async def park(self) -> None:
+    async def park(self, order: int | None = None) -> None:
+        """Wait until woken: by any outcome handed, or, given the ``order``
+        of the outcome the call waits for, only once that one is handed."""
         if self.evicted:
             raise self._stop()
         parked: asyncio.Future[None] = self.loop.create_future()
-        self._parked.append(parked)
+        if order is None:
+            self._parked.append(parked)
+        else:
+            self._parked_at.setdefault(order, []).append(parked)
         await parked
 
     def wake(self) -> None:
+        """Wake every parked call."""
         parked, self._parked = self._parked, []
+        for waiting in self._parked_at.values():
+            parked.extend(waiting)
+        self._parked_at = {}
+        self._settle(parked)
+
+    def wake_for(self, order: int) -> None:
+        """The code was handed the outcome at ``order``: wake the calls
+        parked on it, and those not parked on one place."""
+        parked, self._parked = self._parked, []
+        parked.extend(self._parked_at.pop(order, []))
+        self._settle(parked)
+
+    @staticmethod
+    def _settle(parked: list[asyncio.Future[None]]) -> None:
         for future in parked:
             if not future.done():
                 future.set_result(None)
@@ -212,6 +239,9 @@ class LiveWaits:
         self.evicted = True
         self._stop = stop
         parked, self._parked = self._parked, []
+        for waiting in self._parked_at.values():
+            parked.extend(waiting)
+        self._parked_at = {}
         for future in parked:
             if not future.done():
                 future.set_exception(stop())
@@ -278,9 +308,14 @@ class HeldRun:
                 continue
             if self.ctx._hand_next():
                 # The code went as far as it could with what it was handed: it
-                # is handed the next outcome, and every call that waits looks
-                # again.
-                self.waits.wake()
+                # is handed the next outcome. The call waiting for that one
+                # looks again, and so does every call that waits for no one
+                # place; an outcome that is no step's wakes every call.
+                handed = self.ctx._released_through
+                if self.ctx._is_step_order(handed):
+                    self.waits.wake_for(handed)
+                else:
+                    self.waits.wake()
                 continue
             raise WorkflowSuspendedError("waiting, held between activations")
 
