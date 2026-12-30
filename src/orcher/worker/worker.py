@@ -49,6 +49,7 @@ from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
 from orcher._internal.arguments import unpack_arguments
+from orcher._internal.logging import forward_core_logs
 from orcher._proto import host_pb2, kernel_pb2
 from orcher.actor.types import ActorMetadata
 from orcher.core.native import get_native_module, is_native_available
@@ -714,6 +715,7 @@ class Worker:
             raise RuntimeError(f"Cannot start service in state: {self._state}")
 
         logger.info("Starting service...")
+        forward_core_logs()
         self._state = WorkerState.STARTING
         self._shutdown_requested = False
         self._shutdown_event.clear()

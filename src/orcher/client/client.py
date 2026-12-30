@@ -118,7 +118,9 @@ class Client:
 
         try:
             from orcher import _native
+            from orcher._internal.logging import forward_core_logs
 
+            forward_core_logs()
             native_config = _native.ClientConfig(
                 server_url=self._config.server_url,
                 namespace=self._config.namespace,
