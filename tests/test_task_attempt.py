@@ -12,14 +12,14 @@ from typing import Any
 
 import pytest
 
-from orcher import TaskContext, task
+from orcher import RetryPolicy, TaskContext, task
 from orcher.worker.config import WorkerConfig
 from orcher.worker.worker import Worker
 
 seen: list[tuple[int, bool]] = []
 
 
-@task(name="attempt-reporting", retry_policy={"max_attempts": 5})
+@task(name="attempt-reporting", retry_policy=RetryPolicy(max_attempts=5))
 async def report_attempt(ctx: TaskContext) -> int:
     seen.append((ctx.attempt, ctx.is_retry))
     return ctx.attempt

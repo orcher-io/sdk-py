@@ -92,7 +92,7 @@ class AccountClosed(Exception):  # noqa: N818 - named as the other SDKs name it
     non_retryable = True
 
 
-_LISTS_CARD_DECLINED = {"max_attempts": 3, "non_retryable_errors": ["CardDeclined"]}
+_LISTS_CARD_DECLINED = RetryPolicy(max_attempts=3, non_retryable_error_types=["CardDeclined"])
 
 
 @task(name="decline_card", retry_policy=_LISTS_CARD_DECLINED)

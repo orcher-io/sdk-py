@@ -153,8 +153,6 @@ def _workflow_error_type(error: BaseException) -> str:
 
 def _max_attempts(retry_policy: Any) -> int:
     """The attempts a task's declared retry policy allows; 0 when it declares none."""
-    if isinstance(retry_policy, dict):
-        return int(retry_policy.get("max_attempts", 0) or 0)
     return int(getattr(retry_policy, "max_attempts", 0) or 0)
 
 

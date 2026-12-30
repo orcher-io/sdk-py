@@ -9,7 +9,12 @@ from collections.abc import Callable, Coroutine, Generator
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from enum import StrEnum
-from typing import Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
+
+from orcher.types import check_retry_policy
+
+if TYPE_CHECKING:
+    from orcher.types import RetryPolicy
 
 __all__ = ["ChildWorkflowCall", "ChildWorkflowCallOptions", "OrphanPolicy"]
 
@@ -89,9 +94,10 @@ class ChildWorkflowCall(Coroutine[Any, Any, T], Generic[T]):
         """Say what happens to the child when the parent ends first."""
         return self._with(orphan_policy=OrphanPolicy(policy))
 
-    def retry_policy(self, retry_policy: Any) -> ChildWorkflowCall[T]:
+    def retry_policy(self, retry_policy: RetryPolicy) -> ChildWorkflowCall[T]:
         """Set how the child is retried when a run of it fails. Without one, a
         failed child is not retried and its failure reaches the parent."""
+        check_retry_policy(retry_policy)
         return self._with(retry_policy=retry_policy)
 
     # The coroutine protocol, over the call that starts on first use.

@@ -213,6 +213,17 @@ class RetryPolicy:
         return cls(max_attempts=1)
 
 
+def check_retry_policy(policy: object) -> None:
+    """Refuse anything but a :class:`RetryPolicy` (or ``None``) where a retry
+    policy is given, so a mistyped one fails where it is written instead of
+    being ignored."""
+    if policy is not None and not isinstance(policy, RetryPolicy):
+        raise TypeError(
+            f"retry_policy must be a RetryPolicy, not {type(policy).__name__}; "
+            "for example RetryPolicy(max_attempts=5)"
+        )
+
+
 @dataclass(frozen=True)
 class ParentExecutionInfo:
     """Information about a parent workflow execution."""

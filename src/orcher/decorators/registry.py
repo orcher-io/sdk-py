@@ -107,7 +107,7 @@ class TaskMetadata:
     name: str
     handler: Callable[..., Any]
     handler_type: HandlerType = HandlerType.FUNCTION
-    retry_policy: RetryPolicy | dict[str, Any] | None = None
+    retry_policy: RetryPolicy | None = None
     timeout: float | None = None
     heartbeat_timeout: float | None = None
     priority: int | None = None

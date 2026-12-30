@@ -3,6 +3,8 @@
 
 import pytest
 
+from orcher import RetryPolicy
+
 
 @pytest.fixture(autouse=True)
 def reset_registry() -> None:
@@ -135,14 +137,14 @@ class TestTaskDecorator:
                 name="options-task",
                 timeout=30.0,
                 heartbeat_timeout=10.0,
-                retry_policy={"max_attempts": 5},
+                retry_policy=RetryPolicy(max_attempts=5),
             )
             async def my_task(self, ctx: TaskContext) -> None:
                 pass
 
         assert OptionsTasks.my_task.__orcher_task_timeout__ == 30.0
         assert OptionsTasks.my_task.__orcher_task_heartbeat_timeout__ == 10.0
-        assert OptionsTasks.my_task.__orcher_task_retry_policy__ == {"max_attempts": 5}
+        assert OptionsTasks.my_task.__orcher_task_retry_policy__ == RetryPolicy(max_attempts=5)
 
     def test_task_missing_ctx_parameter(self) -> None:
         """Test that task without ctx raises error."""

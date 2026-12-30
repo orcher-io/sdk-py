@@ -7,9 +7,13 @@ import json
 from collections.abc import Callable, Coroutine, Generator
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from typing import Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from orcher.task.rate_limit import RateLimit
+from orcher.types import check_retry_policy
+
+if TYPE_CHECKING:
+    from orcher.types import RetryPolicy
 
 __all__ = ["TaskCall", "TaskCallOptions"]
 
@@ -105,8 +109,9 @@ class TaskCall(Coroutine[Any, Any, T], Generic[T]):
         kept = tuple(header for header in self._options.headers if header[0] != name)
         return self._with(headers=(*kept, (name, encoded)))
 
-    def retry_policy(self, retry_policy: Any) -> TaskCall[T]:
+    def retry_policy(self, retry_policy: RetryPolicy) -> TaskCall[T]:
         """Set how the task is retried on failure."""
+        check_retry_policy(retry_policy)
         return self._with(retry_policy=retry_policy)
 
     # The coroutine protocol, over the call that starts on first use.

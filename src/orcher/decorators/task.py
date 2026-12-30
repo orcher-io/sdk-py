@@ -21,7 +21,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 def task(
     *,
     name: str,
-    retry_policy: RetryPolicy | dict[str, Any] | None = None,
+    retry_policy: RetryPolicy | None = None,
     retry: int | None = None,
     timeout: float | None = None,
     heartbeat_timeout: float | None = None,
@@ -41,19 +41,9 @@ def task(
 
     Args:
         name: Unique name for the task. Used for identification and routing.
-        retry_policy: Optional retry policy. Prefer a ``RetryPolicy`` object,
-            which uses ``timedelta`` durations. A plain ``dict`` is also
-            accepted, with these optional keys:
-            - max_attempts: Maximum attempts, the first included (default 3;
-              0 retries without limit)
-            - initial_interval_seconds: Initial retry interval, seconds (default 1)
-            - max_interval_seconds: Maximum retry interval, seconds (default 60)
-            - backoff_coefficient: Multiplier for exponential backoff (default 2.0)
-            - non_retryable_errors: List of error-type names that never retry
-
-            The engine honors whole-second retry intervals and rounds
-            sub-second values down. Use ``RetryPolicy`` for type-safe durations.
-        retry: Shorthand for ``retry_policy={"max_attempts": retry}``. Ignored
+        retry_policy: Optional retry policy, a ``RetryPolicy``. Without one,
+            the task gets three attempts.
+        retry: Shorthand for ``retry_policy=RetryPolicy(max_attempts=retry)``. Ignored
             when ``retry_policy`` is given.
         timeout: Optional task execution timeout in seconds.
         heartbeat_timeout: Optional heartbeat timeout in seconds.
@@ -90,10 +80,13 @@ def task(
         ...     return charge
     """
 
-    # `retry=N` means retry_policy={"max_attempts": N}, matching the Rust SDK's
+    from orcher.types import RetryPolicy, check_retry_policy
+
+    # `retry=N` means RetryPolicy(max_attempts=N), matching the Rust SDK's
     # #[task(retry = N)]. An explicit retry_policy takes precedence.
     if retry is not None and retry_policy is None:
-        retry_policy = {"max_attempts": retry}
+        retry_policy = RetryPolicy(max_attempts=retry)
+    check_retry_policy(retry_policy)
     if priority is not None:
         check_priority(priority)
 
