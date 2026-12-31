@@ -60,3 +60,27 @@ async def test_many_branches_each_wake_about_once(
     # Each branch is woken for its own outcome, plus a continuation's one
     # wake of all; never once for every other branch's outcome.
     assert woken <= 3 * branches, woken
+
+
+@task(name="two-waits-note")
+async def note(ctx: TaskContext) -> str:
+    return "noted"
+
+
+@workflow(name="two-waits-on-one-child")
+async def two_waits(ctx: WorkflowContext) -> list[object]:
+    child = await ctx.start_child_workflow("charge")
+    return list(await asyncio.gather(child.result(), child.result(), ctx.execute_task(note)))
+
+
+@pytest.mark.parametrize("live_runs", [0, 16])
+async def test_two_waits_on_one_child_both_go_on(live_runs: int) -> None:
+    engine = FakeEngine(two_waits, workflow_id="order-a", live_runs=live_runs)
+    started = await engine.activate()
+    [child_id] = [step_id for kind, step_id in started.steps if kind == "StartChildWorkflow"]
+    [task_id] = [step_id for kind, step_id in started.steps if kind == "ScheduleTask"]
+    # The task's outcome comes first, so the child's is handed second.
+    engine.complete_task(task_id, "noted")
+    engine.complete_child(child_id, "charged")
+    await engine.activate()
+    assert engine.completed == ["charged", "charged", "noted"]
