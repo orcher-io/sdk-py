@@ -1,5 +1,5 @@
-"""How the worker takes work from the engine: polling by default, or the
-worker stream."""
+"""How the worker takes work from the engine: the worker stream by default,
+or polling."""
 
 from __future__ import annotations
 
@@ -15,14 +15,14 @@ def _config(**options: object) -> WorkerConfig:
     return WorkerConfig(server_url="http://localhost:50051", task_queue="q", **options)  # type: ignore[arg-type]
 
 
-def test_the_worker_polls_by_default() -> None:
-    assert _config().transport == "poll"
-    assert Worker(_config())._host_config()["transport"] == "poll"
+def test_the_worker_uses_the_stream_by_default() -> None:
+    assert _config().transport == "stream"
+    assert Worker(_config())._host_config()["transport"] == "stream"
 
 
 def test_the_host_is_given_the_transport() -> None:
-    transport: Transport = "stream"
-    assert Worker(_config(transport=transport))._host_config()["transport"] == "stream"
+    transport: Transport = "poll"
+    assert Worker(_config(transport=transport))._host_config()["transport"] == "poll"
 
 
 def test_the_builder_sets_the_transport() -> None:
@@ -30,11 +30,11 @@ def test_the_builder_sets_the_transport() -> None:
         WorkerBuilder()
         .server_url("http://localhost:50051")
         .task_queue("q")
-        .transport("stream")
+        .transport("poll")
         .build()
         .config
     )
-    assert config.transport == "stream"
+    assert config.transport == "poll"
 
 
 def test_a_transport_it_does_not_know_is_refused() -> None:

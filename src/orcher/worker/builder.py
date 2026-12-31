@@ -108,7 +108,7 @@ class WorkerBuilder:
         self._tls_client_key_path: str | None = None
         self._encryption: Encryption | None = None
         self._compression: Compression | None = None
-        self._transport: Transport = "poll"
+        self._transport: Transport = "stream"
 
         # Auto-discovery settings
         self._auto_discover_paths: list[str] | None = None
@@ -504,12 +504,13 @@ class WorkerBuilder:
 
     def transport(self, transport: Transport) -> WorkerBuilder:
         """
-        Choose how the worker takes work from the engine (default: "poll").
+        Choose how the worker takes work from the engine (default: "stream").
 
         With "stream" the worker holds one stream per process, on which the
         engine pushes work as the worker has room for it. A worker whose
-        engine does not serve the stream polls instead. See
-        ``WorkerConfig.transport``.
+        engine does not serve the stream polls instead. With "poll" each
+        poller long-polls the engine, for networks that cut long-lived
+        connections; polling stays supported. See ``WorkerConfig.transport``.
 
         Args:
             transport: "poll" or "stream".
@@ -518,7 +519,7 @@ class WorkerBuilder:
             Builder instance for chaining
 
         Example:
-            >>> builder.transport("stream")
+            >>> builder.transport("poll")
         """
         check_transport(transport)
         self._transport = transport

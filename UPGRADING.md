@@ -17,6 +17,13 @@ To find what your code still uses, run its tests with
 
 ## Unreleased
 
+A worker now takes its work on the stream by default, in place of polling:
+one connection per worker process on which the engine pushes work, no more
+than the worker has room for. An engine that does not serve the stream
+answers that it can't, and the worker polls as before and asks again every
+5 minutes. To keep polling, pass `transport="poll"` to `WorkerConfig` or call
+`.transport("poll")` on the `WorkerBuilder`; polling stays supported.
+
 The native core's log lines now go to Python's `logging`, on the
 `orcher.core` logger, in place of their own coloured lines on stderr. By
 default only its warnings and errors are written. Enable `orcher.core` (or

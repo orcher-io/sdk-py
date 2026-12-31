@@ -18,10 +18,11 @@ _T = TypeVar("_T")
 Transport = Literal["poll", "stream"]
 """How a worker takes work from the engine.
 
-- ``"poll"``: each poller long-polls the engine. The default.
 - ``"stream"``: one stream per worker process, on which the engine pushes work
-  as the worker has room for it. A worker whose engine does not serve the
-  stream, or whose stream keeps failing, polls instead.
+  as the worker has room for it. The default. A worker whose engine does not
+  serve the stream, or whose stream keeps failing, polls instead and goes back
+  to the stream once it opens again.
+- ``"poll"``: each poller long-polls the engine.
 """
 
 
@@ -163,11 +164,11 @@ class WorkerConfig:
             the work waiting rather than failing it. Names, ids, task queues,
             labels, annotations, headers, error messages and stack traces are
             not encrypted. Not read by from_env.
-        transport: How the worker takes work from the engine: "poll" (the
-            default), each poller long-polling, or "stream", one stream per
-            process on which the engine pushes work as the worker has room
-            for it. A worker whose engine does not serve the stream polls
-            instead. Not read by from_env.
+        transport: How the worker takes work from the engine: "stream" (the
+            default), one stream per process on which the engine pushes work
+            as the worker has room for it, or "poll", each poller
+            long-polling. A worker whose engine does not serve the stream
+            polls instead. Not read by from_env.
         compression: Optional "gzip". Compresses every payload the worker
             sends and decompresses every payload it receives; clients and
             other workers must be given the same. With encryption, payloads
@@ -235,7 +236,7 @@ class WorkerConfig:
     max_sessions: int = 10
 
     # How the worker takes work from the engine.
-    transport: Transport = "poll"
+    transport: Transport = "stream"
 
     # Multi-tenancy (optional). When set, the worker sends it to the server in
     # the `X-Organization-Id` header, enabling organization-level quotas and
