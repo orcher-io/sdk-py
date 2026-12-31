@@ -11,6 +11,7 @@ Tests cover:
 import asyncio
 import os
 from datetime import datetime
+from unittest import mock
 from unittest.mock import patch
 
 import pytest
@@ -64,12 +65,13 @@ class TestWorkerConfig:
         assert config.task_poller_count == 16
 
     def test_missing_server_url(self) -> None:
-        """Test that missing server_url raises ValueError."""
-        with pytest.raises(ValueError, match="server_url is required"):
-            WorkerConfig(
-                server_url="",
-                task_queue="test-queue",
-            )
+        """An empty server_url is not given: ORCHER_SERVER_URL, else the local engine."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            config = WorkerConfig(server_url="", task_queue="test-queue")
+        assert config.server_url == "http://localhost:50051"
+        assert config.namespace == "default"
+        with mock.patch.dict(os.environ, {"ORCHER_SERVER_URL": "http://engine:50051"}, clear=True):
+            assert WorkerConfig(task_queue="q").server_url == "http://engine:50051"
 
     def test_missing_task_queue(self) -> None:
         """Test that missing task_queue raises ValueError."""
@@ -232,9 +234,28 @@ class TestWorkerBuilder:
         assert config.binary_checksum == "abc123"
 
     def test_missing_server_url(self) -> None:
-        """Test that build() raises error without server_url."""
-        with pytest.raises(ValueError, match="server_url is required"):
-            WorkerBuilder.create().task_queue("test").build()
+        """Without a server_url the worker uses ORCHER_SERVER_URL, else the local engine."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            worker = WorkerBuilder.create().task_queue("test").server_url("").build()
+        assert worker.config.server_url == "http://localhost:50051"
+        env = {"ORCHER_SERVER_URL": "http://engine:50051", "ORCHER_NAMESPACE": "billing"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            worker = WorkerBuilder.create().task_queue("test").build()
+            coded = WorkerBuilder.create().task_queue("t").server_url("http://code:1").build()
+        assert worker.config.server_url == "http://engine:50051"
+        assert worker.config.namespace == "billing"
+        assert coded.config.server_url == "http://code:1"
+
+    def test_max_live_runs_from_the_environment_is_checked(self) -> None:
+        """ORCHER_MAX_LIVE_RUNS must be a whole number, unless the code sets the number."""
+        for bad in ("-1", "1.5", "lots"):
+            with mock.patch.dict(os.environ, {"ORCHER_MAX_LIVE_RUNS": bad}, clear=True):
+                with pytest.raises(ValueError, match="ORCHER_MAX_LIVE_RUNS"):
+                    WorkerBuilder.create().task_queue("t").build()
+                coded = WorkerBuilder.create().task_queue("t").max_live_runs(0).build()
+            assert coded.config.max_live_runs == 0
+        with mock.patch.dict(os.environ, {"ORCHER_MAX_LIVE_RUNS": " 500 "}, clear=True):
+            assert WorkerBuilder.create().task_queue("t").build().config.max_live_runs == 500
 
     def test_missing_task_queue(self) -> None:
         """Test that build() raises error without task_queue."""

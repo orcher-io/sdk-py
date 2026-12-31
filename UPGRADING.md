@@ -17,6 +17,17 @@ To find what your code still uses, run its tests with
 
 ## Unreleased
 
+A client or worker given no server URL, namespace or API key reads
+`ORCHER_SERVER_URL`, `ORCHER_NAMESPACE` and `ORCHER_API_KEY`, before falling
+back to `http://localhost:50051`, `"default"` and no key, as every Orcher SDK
+now does. A value set in code always wins, and an empty one counts as not set:
+`ClientConfig()`, `WorkerConfig(task_queue="q")` and a builder without
+`.server_url()` no longer fail. A blank key given in code now means
+`ORCHER_API_KEY`; pass `None` to send no key. A worker whose code does not set
+`max_live_runs` refuses an `ORCHER_MAX_LIVE_RUNS` that is not a whole number of
+at least 0, naming the variable. If your deployment sets these variables for
+something else, set the values in code.
+
 The native core's log lines now go to Python's `logging`, on the
 `orcher.core` logger, in place of their own coloured lines on stderr. By
 default only its warnings and errors are written. Enable `orcher.core` (or

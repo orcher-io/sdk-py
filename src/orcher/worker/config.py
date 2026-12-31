@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal, TypeVar, get_args
 
+from orcher import _environment
 from orcher.encryption import Compression, Encryption, check_compression, check_encryption
 
 _T = TypeVar("_T")
@@ -194,12 +195,14 @@ class WorkerConfig:
         ... )
     """
 
-    # Required fields
-    server_url: str
-    task_queue: str
+    # The engine's address: ORCHER_SERVER_URL, else http://localhost:50051,
+    # when empty. The task queue is required.
+    server_url: str = ""
+    task_queue: str = ""
 
     # Optional fields with defaults
-    namespace: str = "default"
+    # ORCHER_NAMESPACE, else "default", when empty.
+    namespace: str = ""
     max_concurrent_workflow_executions: int = 100
     max_concurrent_task_executions: int = 100
     identity: str = field(default_factory=_generate_identity)
@@ -210,8 +213,9 @@ class WorkerConfig:
     workflow_poller_count: int = 4
     task_poller_count: int = 4
 
-    # Runs kept suspended between activations; 0 keeps none.
-    max_live_runs: int = 0
+    # Runs kept suspended between activations; 0 keeps none. Defaults to
+    # ORCHER_MAX_LIVE_RUNS, which must then be a whole number of at least 0.
+    max_live_runs: int = field(default_factory=_environment.max_live_runs)
 
     # Pressure: over any of these the worker claims no new work. None: no limit.
     max_loop_delay_ms: int | None = None
@@ -244,7 +248,9 @@ class WorkerConfig:
 
     # Authentication (optional). Kept out of repr so that logging a config
     # never logs the key.
-    api_key: str | None = field(default=None, repr=False)
+    # ORCHER_API_KEY unless given, also when the key given is blank; None
+    # sends none.
+    api_key: str | None = field(default_factory=lambda: _environment.api_key(None), repr=False)
 
     # Payload encryption and compression (optional). The Encryption's own
     # repr hides its keys.
@@ -259,6 +265,11 @@ class WorkerConfig:
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization."""
+        # An empty value counts as not given.
+        self.server_url = _environment.server_url(self.server_url)
+        self.namespace = _environment.namespace(self.namespace)
+        if self.api_key is not None:
+            self.api_key = _environment.api_key(self.api_key)
         self._validate()
         for option, default in _IGNORED_DEFAULTS.items():
             if getattr(self, option) != default:

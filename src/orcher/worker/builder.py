@@ -12,6 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from orcher import _environment
 from orcher.encryption import Compression, Encryption, check_compression, check_encryption
 from orcher.interceptors.base import (
     Interceptor,
@@ -29,6 +30,9 @@ from orcher.worker.config import (
 
 if TYPE_CHECKING:
     from orcher.worker.worker import Worker
+
+# What .api_key() holds until it is called.
+_NOT_GIVEN = object()
 
 
 def _to_millis(value: timedelta | int) -> int:
@@ -77,7 +81,7 @@ class WorkerBuilder:
     def __init__(self) -> None:
         """Initialize the builder with default values."""
         self._server_url: str | None = None
-        self._namespace: str = "default"
+        self._namespace: str | None = None
         self._task_queue: str | None = None
         self._max_concurrent_workflow_executions: int = 100
         self._max_concurrent_task_executions: int = 100
@@ -88,9 +92,10 @@ class WorkerBuilder:
         self._task_poller_count: int = 4
         self._shutdown_grace_time_ms: int = 30000
         self._force_shutdown_timeout_ms: int = 60000
-        # Read from the environment like ORCHER_VERSION_ID, so a deployment
-        # turns live runs on whether the worker is built here or by from_env.
-        self._max_live_runs: int = int(os.environ.get("ORCHER_MAX_LIVE_RUNS") or "0")
+        # None: ORCHER_MAX_LIVE_RUNS, read when the worker is built, so a
+        # deployment turns live runs on whether the worker is built here or by
+        # from_env. A number set in code wins.
+        self._max_live_runs: int | None = None
         self._pressure_limits: dict[str, Any] = {}
         # Default from the environment, matching WorkerConfig.from_env and the
         # other SDKs. The release id usually comes from CI, so ORCHER_VERSION_ID
@@ -100,9 +105,9 @@ class WorkerBuilder:
         self._binary_checksum: str | None = None
         self._organization_id: str | None = None
         # Keys are issued out of band, so the environment is the usual way one
-        # reaches a process. Read the same variable as from_env and the client;
-        # an explicit .api_key() takes precedence.
-        self._api_key: str | None = _undeclared_if_blank(os.environ.get("ORCHER_API_KEY"))
+        # reaches a process: unless .api_key() is given one, ORCHER_API_KEY is
+        # read when the worker is built. .api_key(None) sends none.
+        self._api_key: str | None | object = _NOT_GIVEN
         self._tls_ca_cert_path: str | None = None
         self._tls_client_cert_path: str | None = None
         self._tls_client_key_path: str | None = None
@@ -131,6 +136,9 @@ class WorkerBuilder:
         """
         Set the server URL.
 
+        Without one, or with an empty one, the worker uses the
+        ORCHER_SERVER_URL environment variable, else http://localhost:50051.
+
         Args:
             url: Server URL (e.g., "http://localhost:50051")
 
@@ -143,6 +151,9 @@ class WorkerBuilder:
     def namespace(self, namespace: str) -> WorkerBuilder:
         """
         Set the namespace.
+
+        Without one, or with an empty one, the worker uses the
+        ORCHER_NAMESPACE environment variable, else "default".
 
         Args:
             namespace: Namespace to operate in
@@ -433,10 +444,11 @@ class WorkerBuilder:
 
         Sent as `authorization: Bearer <key>` on every request the worker
         makes: polling, reporting results, heartbeats, registration and actor
-        calls. Defaults to the `ORCHER_API_KEY` environment variable.
+        calls. Defaults to the `ORCHER_API_KEY` environment variable, also
+        when the key given is blank.
 
         Args:
-            key: API key. None or blank sends none.
+            key: API key. None sends none.
 
         Returns:
             Builder instance for chaining
@@ -444,7 +456,7 @@ class WorkerBuilder:
         Example:
             >>> builder.api_key(os.environ["ORCHER_API_KEY"])
         """
-        self._api_key = _undeclared_if_blank(key)
+        self._api_key = key
         return self
 
     def encryption(self, encryption: Encryption | None) -> WorkerBuilder:
@@ -751,9 +763,6 @@ class WorkerBuilder:
             >>> worker = builder.build()
             >>> await worker.run()
         """
-        if not self._server_url:
-            raise ValueError("server_url is required. Call .server_url(url) before .build()")
-
         if not self._task_queue:
             raise ValueError("task_queue is required. Call .task_queue(queue) before .build()")
 
@@ -761,8 +770,9 @@ class WorkerBuilder:
             self._run_auto_discovery()
 
         config_kwargs: dict[str, Any] = {
-            "server_url": self._server_url,
-            "namespace": self._namespace,
+            # An empty value counts as not given.
+            "server_url": _environment.server_url(self._server_url),
+            "namespace": _environment.namespace(self._namespace),
             "task_queue": self._task_queue,
             "max_concurrent_workflow_executions": self._max_concurrent_workflow_executions,
             "max_concurrent_task_executions": self._max_concurrent_task_executions,
@@ -775,7 +785,9 @@ class WorkerBuilder:
             "actor_poller_count": self._actor_poller_count,
             "max_concurrent_actor_operations": self._max_concurrent_actor_operations,
             "max_sessions": self._max_sessions,
-            "max_live_runs": self._max_live_runs,
+            "max_live_runs": (
+                _environment.max_live_runs() if self._max_live_runs is None else self._max_live_runs
+            ),
             **self._pressure_limits,
         }
 
@@ -791,8 +803,12 @@ class WorkerBuilder:
         if self._organization_id:
             config_kwargs["organization_id"] = self._organization_id
 
-        if self._api_key:
-            config_kwargs["api_key"] = self._api_key
+        if self._api_key is _NOT_GIVEN:
+            config_kwargs["api_key"] = _environment.api_key(None)
+        elif isinstance(self._api_key, str):
+            config_kwargs["api_key"] = _environment.api_key(self._api_key)
+        else:
+            config_kwargs["api_key"] = None
 
         config_kwargs["tls_ca_cert_path"] = self._tls_ca_cert_path
         config_kwargs["tls_client_cert_path"] = self._tls_client_cert_path

@@ -1,9 +1,9 @@
 """Client configuration for ORCHER Python SDK."""
 
-import os
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from orcher import _environment
 from orcher.encryption import Compression, Encryption, check_compression, check_encryption
 from orcher.errors import ConfigurationError
 
@@ -17,8 +17,11 @@ class ClientConfig:
     """Configuration for ORCHER client connection.
 
     Attributes:
-        server_url: ORCHER server address (e.g., "http://localhost:50051").
-        namespace: Namespace for workflow operations. Defaults to "default".
+        server_url: The engine's address (e.g., "http://localhost:50051").
+            Defaults to the ORCHER_SERVER_URL environment variable, else
+            http://localhost:50051. An empty value counts as not given.
+        namespace: Namespace for workflow operations. Defaults to the
+            ORCHER_NAMESPACE environment variable, else "default".
         identity: Client identifier. If not set, generated automatically.
         tls_ca_cert_path: Path to a CA certificate PEM file, for a private or
             self-signed authority. Without one the server is verified against
@@ -28,8 +31,8 @@ class ClientConfig:
         tls_client_key_path: Path to client key PEM file for mTLS. Requires
             tls_client_cert_path.
         api_key: API key sent with every request, for servers that require one.
-            Defaults to the ORCHER_API_KEY environment variable; pass None to
-            send none. Never shown by repr.
+            Defaults to the ORCHER_API_KEY environment variable, also when the
+            key given is blank; pass None to send none. Never shown by repr.
         encryption: Encrypts every payload this client sends with AES-256-GCM
             and decrypts every payload it receives: workflow inputs and
             results, event payloads, query and update arguments and answers,
@@ -49,17 +52,15 @@ class ClientConfig:
         request_timeout: Default timeout for requests (a timedelta).
     """
 
-    server_url: str
-    namespace: str = "default"
+    server_url: str = ""
+    namespace: str = ""
     identity: str | None = None
     tls_ca_cert_path: str | None = None
     tls_client_cert_path: str | None = None
     tls_client_key_path: str | None = None
     # Keys are issued out of band, so the environment is the usual way one
     # reaches a process; the worker builder reads the same variable.
-    api_key: str | None = field(
-        default_factory=lambda: os.environ.get("ORCHER_API_KEY"), repr=False
-    )
+    api_key: str | None = field(default_factory=lambda: _environment.api_key(None), repr=False)
     connection_timeout: timedelta = timedelta(seconds=10)
     request_timeout: timedelta = timedelta(seconds=30)
     encryption: Encryption | None = None
@@ -72,8 +73,9 @@ class ClientConfig:
             check_compression(self.compression)
         except (TypeError, ValueError) as e:
             raise ConfigurationError(str(e)) from e
-        if not self.server_url:
-            raise ConfigurationError.missing_required("server_url")
+        # An empty value counts as not given.
+        self.server_url = _environment.server_url(self.server_url)
+        self.namespace = _environment.namespace(self.namespace)
         if not self.server_url.startswith(("http://", "https://", "grpc://")):
             raise ConfigurationError.invalid_value(
                 "server_url",
@@ -86,7 +88,6 @@ class ClientConfig:
                 self.tls_client_cert_path,
                 "tls_client_cert_path and tls_client_key_path must be set together",
             )
-        # Blank is "no key", so an exported-but-empty ORCHER_API_KEY does not
-        # send an empty bearer token.
-        if self.api_key is not None and not self.api_key.strip():
-            self.api_key = None
+        # A blank key counts as not given; None sends no key.
+        if self.api_key is not None:
+            self.api_key = _environment.api_key(self.api_key)

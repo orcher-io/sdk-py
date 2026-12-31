@@ -64,13 +64,21 @@ class TestClientConfig:
         assert config.namespace == "production"
 
     def test_missing_server_url(self) -> None:
-        """Test that missing server_url raises error."""
-        from orcher.client import ClientConfig
-        from orcher.errors import ConfigurationError
+        """An empty server_url is not given: ORCHER_SERVER_URL, else the local engine."""
+        import os
+        from unittest import mock
 
-        with pytest.raises(ConfigurationError) as exc_info:
-            ClientConfig(server_url="")
-        assert "server_url" in str(exc_info.value)
+        from orcher.client import ClientConfig
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            assert ClientConfig(server_url="").server_url == "http://localhost:50051"
+            assert ClientConfig().namespace == "default"
+        env = {"ORCHER_SERVER_URL": " http://engine:50051 ", "ORCHER_NAMESPACE": "billing"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            assert ClientConfig().server_url == "http://engine:50051"
+            assert ClientConfig().namespace == "billing"
+            assert ClientConfig(server_url="http://code:1").server_url == "http://code:1"
+            assert ClientConfig(namespace="orders").namespace == "orders"
 
     def test_invalid_server_url(self) -> None:
         """Test that invalid server_url raises error."""
