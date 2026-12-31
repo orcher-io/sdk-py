@@ -33,8 +33,18 @@ def namespace(given: str | None) -> str:
     return _given(given) or variable(NAMESPACE_ENV) or DEFAULT_NAMESPACE
 
 
-def api_key(given: str | None) -> str | None:
-    """``given`` unless blank, else ORCHER_API_KEY, else no key."""
+def api_key(given: str | None, no_api_key: bool = False) -> str | None:
+    """``given`` unless blank, else ORCHER_API_KEY, else no key.
+
+    With ``no_api_key`` there is no key, whatever ORCHER_API_KEY holds.
+
+    Raises:
+        ValueError: If both a key and ``no_api_key`` are given.
+    """
+    if no_api_key:
+        if _given(given) is not None:
+            raise ValueError("give api_key or no_api_key, not both")
+        return None
     return _given(given) or variable(API_KEY_ENV)
 
 

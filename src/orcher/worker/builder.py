@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from orcher.worker.worker import Worker
 
 
-
 def _to_millis(value: timedelta | int) -> int:
     """Normalize a duration option to milliseconds.
 
@@ -106,6 +105,7 @@ class WorkerBuilder:
         # reaches a process: unless .api_key() is given one, ORCHER_API_KEY is
         # read when the worker is built.
         self._api_key: str | None = None
+        self._no_api_key = False
         self._tls_ca_cert_path: str | None = None
         self._tls_client_cert_path: str | None = None
         self._tls_client_key_path: str | None = None
@@ -454,7 +454,24 @@ class WorkerBuilder:
         Example:
             >>> builder.api_key(os.environ["ORCHER_API_KEY"])
         """
+        if key is not None and key.strip():
+            self._no_api_key = False
         self._api_key = key
+        return self
+
+    def no_api_key(self) -> WorkerBuilder:
+        """
+        Send no API key, also when `ORCHER_API_KEY` is set.
+
+        For a worker of a second engine that must not get the first one's key.
+        Covers every request the worker makes. A later `.api_key()` with a key
+        replaces it; a None or blank one does not bring the variable back.
+
+        Returns:
+            Self for method chaining
+        """
+        self._api_key = None
+        self._no_api_key = True
         return self
 
     def encryption(self, encryption: Encryption | None) -> WorkerBuilder:
@@ -801,7 +818,8 @@ class WorkerBuilder:
         if self._organization_id:
             config_kwargs["organization_id"] = self._organization_id
 
-        config_kwargs["api_key"] = _environment.api_key(self._api_key)
+        config_kwargs["api_key"] = _environment.api_key(self._api_key, self._no_api_key)
+        config_kwargs["no_api_key"] = self._no_api_key
 
         config_kwargs["tls_ca_cert_path"] = self._tls_ca_cert_path
         config_kwargs["tls_client_cert_path"] = self._tls_client_cert_path

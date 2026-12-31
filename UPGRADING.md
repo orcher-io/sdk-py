@@ -23,8 +23,13 @@ back to `http://localhost:50051`, `"default"` and no key, as every Orcher SDK
 now does. A value set in code always wins, and an empty one counts as not set:
 `ClientConfig()`, `WorkerConfig(task_queue="q")` and a builder without
 `.server_url()` no longer fail. A blank or `None` key given in code now means
-`ORCHER_API_KEY`. No SDK has a way in code to send no key while the variable is
-set, so a process that must send none leaves `ORCHER_API_KEY` unset. A worker whose code does not set
+`ORCHER_API_KEY`: `api_key=None` used to send no key and now sends the
+variable's, so code that must send none, for example to a second engine, now
+passes `no_api_key=True` to `ClientConfig` or `WorkerConfig`, or calls
+`.no_api_key()` on the worker builder. `WorkerConfig.from_env(prefix)` reads
+only its own prefix's variables: a blank or unset `{prefix}API_KEY` sends no
+key and a blank `{prefix}NAMESPACE` means `"default"`, never `ORCHER_API_KEY`
+or `ORCHER_NAMESPACE`. A worker whose code does not set
 `max_live_runs` refuses an `ORCHER_MAX_LIVE_RUNS` that is not a whole number of
 at least 0, naming the variable. If your deployment sets these variables for
 something else, set the values in code.

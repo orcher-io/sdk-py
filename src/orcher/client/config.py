@@ -34,6 +34,9 @@ class ClientConfig:
             Defaults to the ORCHER_API_KEY environment variable when None or
             blank, as in every Orcher SDK; with the variable unset, no key is
             sent. Never shown by repr.
+        no_api_key: True sends no key, also when ORCHER_API_KEY is set, for
+            a second engine that must not get the first one's key. Not
+            allowed together with api_key.
         encryption: Encrypts every payload this client sends with AES-256-GCM
             and decrypts every payload it receives: workflow inputs and
             results, event payloads, query and update arguments and answers,
@@ -62,6 +65,9 @@ class ClientConfig:
     # Keys are issued out of band, so the environment is the usual way one
     # reaches a process; the worker builder reads the same variable.
     api_key: str | None = field(default=None, repr=False)
+    # True sends no key, also when ORCHER_API_KEY is set: for a second engine
+    # that must not get the first one's key.
+    no_api_key: bool = False
     connection_timeout: timedelta = timedelta(seconds=10)
     request_timeout: timedelta = timedelta(seconds=30)
     encryption: Encryption | None = None
@@ -90,4 +96,7 @@ class ClientConfig:
                 "tls_client_cert_path and tls_client_key_path must be set together",
             )
         # None or a blank key counts as not given.
-        self.api_key = _environment.api_key(self.api_key)
+        try:
+            self.api_key = _environment.api_key(self.api_key, self.no_api_key)
+        except ValueError as e:
+            raise ConfigurationError(str(e)) from e
