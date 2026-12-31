@@ -32,10 +32,15 @@ worker, a failure the interceptor has logged isn't logged again; a failure it
 never saw, such as an unknown task type or a result that can't be sent, still
 is. This is the line Go and Rust workers log.
 
-This release builds on sdk-core 0.30.0. It refuses a workflow answer in which
+This release builds on sdk-core 0.30.1. It refuses a workflow answer in which
 two calls share a step, and waits a little before handing back an activation
 it could not process, in place of handing it back at once. Workflows written
 with this SDK never do the first, so there is nothing to change in your code.
+With 0.30.1, a worker logs one start line at info and nothing per poller or
+activation. A worker that fell back to polling goes back to the stream once
+the stream opens again, trying after 30 seconds and then less often, up to
+every 5 minutes. A query or update that a stopping engine took back is sent
+again, and a missed actor heartbeat is sent again after a second.
 
 A retry policy is now always a `RetryPolicy`. The plain dict form is gone from
 `@task(retry_policy=...)`, `Client.start_workflow(retry_policy=...)` and the
