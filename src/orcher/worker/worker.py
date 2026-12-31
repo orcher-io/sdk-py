@@ -71,6 +71,7 @@ from orcher.interceptors.base import (
     TaskInterceptor,
     WorkflowInterceptor,
 )
+from orcher.interceptors.builtin.logging import failure_logged
 from orcher.interceptors.chain import TaskInterceptorChain, WorkflowInterceptorChain
 from orcher.task.context import RateLimitUse
 from orcher.task.rate_limit import RateLimit
@@ -1066,7 +1067,22 @@ class Worker:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            logger.exception(f"Task execution failed: {e}")
+            # Said once, here, unless a logging interceptor already said it:
+            # the run sees only the last attempt's failure, so without it the
+            # failures before a retry would go unseen. A failure the
+            # interceptor never saw, such as an unknown task type or a result
+            # that can't be sent, is still logged here. A failed attempt is
+            # expected when the task is retried, so it is one line, as in the
+            # other SDKs; its traceback is at debug.
+            if not failure_logged(e):
+                logger.warning(
+                    "Task failed: %s (task_id=%s, attempt=%d) error=%s",
+                    request.get("task_type", ""),
+                    task_id,
+                    _task_attempt(request),
+                    e,
+                )
+                logger.debug("Traceback of task %s", task_id, exc_info=True)
             self._stats.errors += 1
 
             # The engine decides whether to retry from the reported error type,
