@@ -64,3 +64,27 @@ def test_binary_checksum_says_it_has_no_effect_and_names_version_id() -> None:
 def test_a_config_with_a_binary_checksum_says_it_has_no_effect() -> None:
     with pytest.warns(DeprecationWarning, match="binary_checksum"):
         WorkerConfig(server_url="http://localhost:50051", task_queue="q", binary_checksum="abc")
+
+
+def test_the_exported_configs_refuse_numbers() -> None:
+    from orcher.actor import ActorStateClientConfig
+    from orcher.worker import ExecutorConfig, PollerConfig, TaskTask
+
+    with pytest.raises(TypeError, match="timeout takes a timedelta"):
+        ActorStateClientConfig(timeout=10.0)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="cache_ttl takes a timedelta"):
+        ActorStateClientConfig(cache_ttl=60)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="poll_interval takes a timedelta"):
+        PollerConfig(task_queue="q", namespace="n", identity="i", poll_interval=1000)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="default_timeout takes a timedelta"):
+        ExecutorConfig(default_timeout=300.0)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="heartbeat_timeout takes a timedelta"):
+        TaskTask(
+            task_token=b"t",
+            task_id="t",
+            workflow_id="w",
+            run_id="r",
+            task_type="x",
+            task_queue="q",
+            heartbeat_timeout=3.0,  # type: ignore[arg-type]
+        )

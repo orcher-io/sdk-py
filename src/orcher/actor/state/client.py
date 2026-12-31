@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, TypeVar
 
+from orcher._duration import duration
 from orcher.actor.state.mock import MockStateBackend
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,10 @@ class ActorStateClientConfig:
     enable_cache: bool = True
     cache_ttl: timedelta = timedelta(seconds=60)
     auth_token: str | None = None
+
+    def __post_init__(self) -> None:
+        duration("timeout", self.timeout)
+        duration("cache_ttl", self.cache_ttl)
 
 
 class ActorStateClient:

@@ -36,9 +36,9 @@ async def test_the_task_executor_reports_the_start_to_close_timeout() -> None:
         task_type="defects-capture-limits",
         task_queue="q",
         input={},
-        heartbeat_timeout_seconds=3.0,
-        schedule_to_close_timeout_seconds=600.0,
-        start_to_close_timeout_seconds=60.0,
+        heartbeat_timeout=timedelta(seconds=3),
+        schedule_to_close_timeout=timedelta(minutes=10),
+        start_to_close_timeout=timedelta(minutes=1),
     )
     result = await executor._execute_internal(polled)
     assert result.result == [60.0, 3.0]

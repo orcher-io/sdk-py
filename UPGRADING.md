@@ -37,6 +37,10 @@ the suffix. Values the SDK gives back are `timedelta`s too.
 | `WorkflowExecutionConfig(execution_timeout_seconds=, run_timeout_seconds=, default_task_timeout_seconds=)` | `execution_timeout=`, `run_timeout=`, `task_timeout=` |
 | `WorkflowExecutionInfo.execution_duration_seconds` | `execution_duration` |
 | `ServiceStats.uptime_seconds` | `uptime` |
+| `ActorStateClientConfig(timeout=10.0, cache_ttl=60.0)` | `timeout=timedelta(seconds=10)`, `cache_ttl=timedelta(minutes=1)` |
+| `PollerConfig(poll_interval_ms=1000)` | `poll_interval=timedelta(seconds=1)` |
+| `ExecutorConfig(default_timeout_seconds=300.0)` | `default_timeout=timedelta(minutes=5)` |
+| `TaskTask(heartbeat_timeout_seconds=, schedule_to_close_timeout_seconds=, start_to_close_timeout_seconds=)` | `heartbeat_timeout=`, `schedule_to_close_timeout=`, `start_to_close_timeout=`, as `timedelta`s |
 | `ExecutionInfo.duration_ms` (interceptors), task execution `duration_ms` | `duration` |
 | `TimeoutFailure.timeout_duration_ms`, and `task_timeout(timeout_duration_ms=)`, `workflow_timeout(timeout_duration_ms=)` | `timeout_duration` |
 | Testing: `env.advance_time(5000)`, `controller.advance(5000)`, `controller.create_timer(5000, fn)` | `timedelta(seconds=5)` in each |

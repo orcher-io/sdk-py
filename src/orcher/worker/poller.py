@@ -14,10 +14,11 @@ import contextlib
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum, auto
 from typing import Any, Generic, TypeVar
 
+from orcher._duration import duration, optional_duration
 from orcher._internal.logging import get_logger
 
 __all__ = [
@@ -53,7 +54,7 @@ class PollerConfig:
         task_queue: The task queue to poll.
         namespace: The namespace to poll in.
         identity: Worker identity string.
-        poll_interval_ms: Interval between polls in milliseconds.
+        poll_interval: Interval between polls.
         max_concurrent: Maximum concurrent executions.
         sticky_queue_name: Optional sticky queue for workflow task routing.
     """
@@ -61,9 +62,12 @@ class PollerConfig:
     task_queue: str
     namespace: str
     identity: str
-    poll_interval_ms: int = 1000
+    poll_interval: timedelta = timedelta(seconds=1)
     max_concurrent: int = 100
     sticky_queue_name: str | None = None
+
+    def __post_init__(self) -> None:
+        duration("poll_interval", self.poll_interval)
 
 
 @dataclass
@@ -108,9 +112,9 @@ class TaskTask:
         attempt: Current attempt number (1-based).
         scheduled_time: When the task was scheduled.
         started_time: When this attempt started.
-        heartbeat_timeout_seconds: Heartbeat timeout.
-        schedule_to_close_timeout_seconds: Total timeout.
-        start_to_close_timeout_seconds: Execution timeout.
+        heartbeat_timeout: Heartbeat timeout.
+        schedule_to_close_timeout: Total timeout.
+        start_to_close_timeout: Execution timeout.
     """
 
     task_token: bytes
@@ -123,9 +127,14 @@ class TaskTask:
     attempt: int = 1
     scheduled_time: datetime | None = None
     started_time: datetime | None = None
-    heartbeat_timeout_seconds: float | None = None
-    schedule_to_close_timeout_seconds: float | None = None
-    start_to_close_timeout_seconds: float | None = None
+    heartbeat_timeout: timedelta | None = None
+    schedule_to_close_timeout: timedelta | None = None
+    start_to_close_timeout: timedelta | None = None
+
+    def __post_init__(self) -> None:
+        optional_duration("heartbeat_timeout", self.heartbeat_timeout)
+        optional_duration("schedule_to_close_timeout", self.schedule_to_close_timeout)
+        optional_duration("start_to_close_timeout", self.start_to_close_timeout)
 
 
 @dataclass
@@ -247,7 +256,7 @@ class Poller(ABC, Generic[T]):
                 if result.has_error:
                     logger.error(f"Poll error: {result.error}")
                     # Wait one poll interval before retrying after an error.
-                    await asyncio.sleep(self._config.poll_interval_ms / 1000.0)
+                    await asyncio.sleep(self._config.poll_interval.total_seconds())
                     continue
 
                 if result.has_task and self._on_task:
@@ -260,7 +269,7 @@ class Poller(ABC, Generic[T]):
                 break
             except Exception as e:
                 logger.error(f"Unexpected error in poll loop: {e}")
-                await asyncio.sleep(self._config.poll_interval_ms / 1000.0)
+                await asyncio.sleep(self._config.poll_interval.total_seconds())
 
     @abstractmethod
     async def _poll_once(self) -> PollResult[T]:
@@ -304,7 +313,7 @@ class WorkflowPoller(Poller[WorkflowTask]):
         try:
             await asyncio.wait_for(
                 self._shutdown_event.wait(),
-                timeout=self._config.poll_interval_ms / 1000.0,
+                timeout=self._config.poll_interval.total_seconds(),
             )
             return PollResult(is_shutdown=True)
         except TimeoutError:
@@ -332,7 +341,7 @@ class TaskPoller(Poller[TaskTask]):
         try:
             await asyncio.wait_for(
                 self._shutdown_event.wait(),
-                timeout=self._config.poll_interval_ms / 1000.0,
+                timeout=self._config.poll_interval.total_seconds(),
             )
             return PollResult(is_shutdown=True)
         except TimeoutError:
