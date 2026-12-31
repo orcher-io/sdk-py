@@ -251,8 +251,8 @@ class WorkerConfig:
 
     # Authentication (optional). Kept out of repr so that logging a config
     # never logs the key.
-    # ORCHER_API_KEY unless given, also when the key given is blank; None
-    # sends none.
+    # ORCHER_API_KEY unless given, also when the key given is None or
+    # blank; no_api_key sends none.
     api_key: str | None = field(default=None, repr=False)
     # True sends no key, also when ORCHER_API_KEY is set.
     no_api_key: bool = False
