@@ -1,5 +1,6 @@
 """Logging interceptor for workflow and task executions."""
 
+import contextlib
 import logging
 import time
 from typing import Any
@@ -167,6 +168,7 @@ class TaskLoggingInterceptor(TaskInterceptor):
             logger.error(
                 f"Task failed: {task_name} (workflow={workflow_id}) error={e}{duration_str}"
             )
+            _mark_logged(e)
             raise
 
     async def on_retry(
@@ -225,3 +227,24 @@ class LoggingInterceptor:
     def task(self) -> TaskLoggingInterceptor:
         """Create a task logging interceptor."""
         return TaskLoggingInterceptor(self._config)
+
+
+_LOGGED = "_orcher_failure_logged"
+
+
+def _mark_logged(error: BaseException) -> None:
+    """Mark ``error`` as logged, so that the worker doesn't log it again."""
+    with contextlib.suppress(AttributeError):
+        setattr(error, _LOGGED, True)
+
+
+def failure_logged(error: BaseException) -> bool:
+    """Whether a logging interceptor logged ``error``, or the error it was raised from."""
+    seen: BaseException | None = error
+    for _ in range(8):
+        if seen is None:
+            return False
+        if getattr(seen, _LOGGED, False) is True:
+            return True
+        seen = seen.__cause__
+    return False

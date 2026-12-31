@@ -71,6 +71,7 @@ from orcher.interceptors.base import (
     TaskInterceptor,
     WorkflowInterceptor,
 )
+from orcher.interceptors.builtin.logging import failure_logged
 from orcher.interceptors.chain import TaskInterceptorChain, WorkflowInterceptorChain
 from orcher.task.context import RateLimitUse
 from orcher.task.rate_limit import RateLimit
@@ -1036,15 +1037,6 @@ class Worker:
         finally:
             self._stats.workflows_in_progress -= 1
 
-    def _task_failures_logged(self) -> bool:
-        """Whether a logging interceptor on the worker logs failed tasks."""
-        from orcher.interceptors.builtin.logging import TaskLoggingInterceptor
-
-        return any(
-            isinstance(i, TaskLoggingInterceptor)
-            for i in self._task_interceptor_chain._interceptors
-        )
-
     async def _handle_task(self, assignment: host_pb2.TaskAssignment) -> None:
         """
         Run a task and report its result or failure.
@@ -1075,12 +1067,14 @@ class Worker:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            # Said once, here, unless a logging interceptor says it: the run
-            # sees only the last attempt's failure, so without it the failures
-            # before a retry would go unseen. A failed attempt is expected
-            # when the task is retried, so it is one line, as in the other
-            # SDKs; its traceback is at debug.
-            if not self._task_failures_logged():
+            # Said once, here, unless a logging interceptor already said it:
+            # the run sees only the last attempt's failure, so without it the
+            # failures before a retry would go unseen. A failure the
+            # interceptor never saw, such as an unknown task type or a result
+            # that can't be sent, is still logged here. A failed attempt is
+            # expected when the task is retried, so it is one line, as in the
+            # other SDKs; its traceback is at debug.
+            if not failure_logged(e):
                 logger.warning(
                     "Task failed: %s (task_id=%s, attempt=%d) error=%s",
                     request.get("task_type", ""),

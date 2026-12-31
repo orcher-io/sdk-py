@@ -27,9 +27,10 @@ the native side.
 A failed task attempt is now logged as one warning, `Task failed: <task>
 (task_id=..., attempt=N) error=...`, in place of an error with its full
 traceback. A retried task fails on purpose before it succeeds, so the
-traceback is logged at `DEBUG` only. A worker with a `LoggingInterceptor`
-leaves the line to it, as the interceptor logs the failure already. This is
-the line Go and Rust workers log.
+traceback is logged at `DEBUG` only. With a `LoggingInterceptor` on the
+worker, a failure the interceptor has logged isn't logged again; a failure it
+never saw, such as an unknown task type or a result that can't be sent, still
+is. This is the line Go and Rust workers log.
 
 This release builds on sdk-core 0.30.0. It refuses a workflow answer in which
 two calls share a step, and waits a little before handing back an activation
