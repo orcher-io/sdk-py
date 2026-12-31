@@ -1036,6 +1036,15 @@ class Worker:
         finally:
             self._stats.workflows_in_progress -= 1
 
+    def _task_failures_logged(self) -> bool:
+        """Whether a logging interceptor on the worker logs failed tasks."""
+        from orcher.interceptors.builtin.logging import TaskLoggingInterceptor
+
+        return any(
+            isinstance(i, TaskLoggingInterceptor)
+            for i in self._task_interceptor_chain._interceptors
+        )
+
     async def _handle_task(self, assignment: host_pb2.TaskAssignment) -> None:
         """
         Run a task and report its result or failure.
@@ -1066,7 +1075,20 @@ class Worker:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            logger.exception(f"Task execution failed: {e}")
+            # Said once, here, unless a logging interceptor says it: the run
+            # sees only the last attempt's failure, so without it the failures
+            # before a retry would go unseen. A failed attempt is expected
+            # when the task is retried, so it is one line, as in the other
+            # SDKs; its traceback is at debug.
+            if not self._task_failures_logged():
+                logger.warning(
+                    "Task failed: %s (task_id=%s, attempt=%d) error=%s",
+                    request.get("task_type", ""),
+                    task_id,
+                    _task_attempt(request),
+                    e,
+                )
+                logger.debug("Traceback of task %s", task_id, exc_info=True)
             self._stats.errors += 1
 
             # The engine decides whether to retry from the reported error type,
