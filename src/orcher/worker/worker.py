@@ -39,7 +39,6 @@ import inspect
 import json
 import logging
 import traceback
-import warnings
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Executor as ConcurrentExecutor
 from concurrent.futures import ThreadPoolExecutor
@@ -48,6 +47,7 @@ from datetime import datetime, timedelta
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
+from orcher._duration import millis
 from orcher._internal.arguments import unpack_arguments
 from orcher._internal.logging import forward_core_logs
 from orcher._proto import host_pb2, kernel_pb2
@@ -355,7 +355,7 @@ class ServiceStats:
     workflows_in_progress: int = 0
     tasks_in_progress: int = 0
     errors: int = 0
-    uptime_seconds: float = 0.0
+    uptime: timedelta = field(default_factory=timedelta)
     state: WorkerState = WorkerState.STOPPED
     worker_id: str = ""
     started_at: datetime | None = None
@@ -417,7 +417,7 @@ class Worker:
         ...     charge = await ctx.execute_task(charge_card, amount=100)
         ...     return {"status": "completed", "charge": charge}
         >>>
-        >>> @task(name="charge-card", timeout=30.0)
+        >>> @task(name="charge-card", timeout=timedelta(seconds=30))
         ... async def charge_card(ctx: TaskContext, amount: int) -> dict:
         ...     return {"charge_id": "ch_xxx", "amount": amount}
         >>>
@@ -645,10 +645,10 @@ class Worker:
 
     def get_stats(self) -> ServiceStats:
         """Return a snapshot of the worker's runtime statistics."""
-        uptime = 0.0
+        uptime = timedelta()
         if self._start_time:
             end_time = self._stop_time or datetime.now()
-            uptime = (end_time - self._start_time).total_seconds()
+            uptime = end_time - self._start_time
 
         return ServiceStats(
             workflows_executed=self._stats.workflows_executed,
@@ -656,7 +656,7 @@ class Worker:
             workflows_in_progress=self._stats.workflows_in_progress,
             tasks_in_progress=self._stats.tasks_in_progress,
             errors=self._stats.errors,
-            uptime_seconds=uptime,
+            uptime=uptime,
             state=self._state,
             worker_id=self._config.identity,
             started_at=self._start_time,
@@ -752,13 +752,13 @@ class Worker:
             self._stats.stopped_at = self._stop_time
             logger.info("Service stopped")
 
-    async def shutdown(self, *, force: bool = False, timeout_ms: int | None = None) -> None:
+    async def shutdown(self, *, force: bool = False) -> None:
         """
         Request shutdown of the worker.
 
         Returns once shutdown is requested; run() returns when it completes.
         The worker stops claiming work at once, gives the work it is running
-        the configured shutdown grace (``shutdown_grace_time_ms``) to finish,
+        the configured shutdown grace (``shutdown_grace_time``) to finish,
         hands back the workflow activations still unfinished, and asks the
         tasks still running to cancel. A second call waits for the first
         request.
@@ -766,16 +766,7 @@ class Worker:
         Args:
             force: If True, cancel the work running now instead of letting it
                 finish within the grace.
-            timeout_ms: Deprecated and ignored: the shutdown grace is fixed
-                when the worker starts, from ``shutdown_grace_time_ms``.
         """
-        if timeout_ms is not None:
-            warnings.warn(
-                "Worker.shutdown(timeout_ms=...) is ignored; the shutdown grace is "
-                "WorkerConfig.shutdown_grace_time_ms, fixed when the worker starts",
-                DeprecationWarning,
-                stacklevel=2,
-            )
         if self._state == WorkerState.STOPPED:
             return
 
@@ -789,9 +780,7 @@ class Worker:
             logger.info("Force shutdown requested")
             self._state = WorkerState.FORCE_SHUTDOWN
         else:
-            logger.info(
-                f"Graceful shutdown requested (grace: {self._config.shutdown_grace_time_ms}ms)"
-            )
+            logger.info(f"Graceful shutdown requested (grace: {self._config.shutdown_grace_time})")
             self._state = WorkerState.SHUTTING_DOWN
 
         self._stats.state = self._state
@@ -819,9 +808,11 @@ class Worker:
             "actor_pollers": config.actor_poller_count,
             "max_sessions": config.max_sessions,
             "transport": config.transport,
-            "shutdown_grace_ms": config.shutdown_grace_time_ms,
+            "shutdown_grace_ms": millis(config.shutdown_grace_time),
             "max_live_runs": config.max_live_runs,
-            "max_loop_delay_ms": config.max_loop_delay_ms,
+            "max_loop_delay_ms": (
+                None if config.max_loop_delay is None else millis(config.max_loop_delay)
+            ),
             "max_queue_depth": config.max_queue_depth,
             "max_memory_bytes": config.max_memory_bytes,
             "max_cpu": config.max_cpu,
@@ -883,10 +874,7 @@ class Worker:
             logger.debug("Worker host started")
             # The event loop's own signal, when sdk-core is to stop claiming
             # work by it: the process's CPU and memory it samples itself.
-            if (
-                self._config.max_loop_delay_ms is not None
-                or self._config.max_queue_depth is not None
-            ):
+            if self._config.max_loop_delay is not None or self._config.max_queue_depth is not None:
                 self._pressure_reporter = asyncio.get_running_loop().create_task(
                     report_pressure(self._host)
                 )
@@ -1359,9 +1347,8 @@ class Worker:
                 )
                 raise WorkflowSuspendedError(ctx._wait_requested)
 
-            duration_ms = (datetime.now() - start_time).total_seconds() * 1000
             exec_info.output_data = result
-            exec_info.duration_ms = duration_ms
+            exec_info.duration = datetime.now() - start_time
             exec_info.success = True
             await self._workflow_interceptor_chain.notify_success(ictx, exec_info)
             await self._workflow_interceptor_chain.notify_exit(ictx, exec_info)
@@ -1444,7 +1431,7 @@ class Worker:
                 # as cancelled, with whatever cleanup it issued before giving up.
                 logger.info(f"Workflow {workflow_id} ended as cancelled")
                 await ctx._closures_settled()
-                exec_info.duration_ms = (datetime.now() - start_time).total_seconds() * 1000
+                exec_info.duration = datetime.now() - start_time
                 await self._workflow_interceptor_chain.notify_exit(ictx, exec_info)
                 await ctx._replay_updates(every=True)
                 query_responses = self._answer_queries(queries, ctx)
@@ -1468,9 +1455,8 @@ class Worker:
             commands = ctx._take_commands()
             reached = ctx._take_reached()
 
-            duration_ms = (datetime.now() - start_time).total_seconds() * 1000
             exec_info.error = e
-            exec_info.duration_ms = duration_ms
+            exec_info.duration = datetime.now() - start_time
             exec_info.success = False
             await self._workflow_interceptor_chain.notify_error(ictx, exec_info)
             await self._workflow_interceptor_chain.notify_exit(ictx, exec_info)
@@ -1757,9 +1743,8 @@ class Worker:
             # The task runs through the registered interceptors.
             result = await self._task_interceptor_chain.execute(ictx, task_input, run_task)
 
-            duration_ms = (datetime.now() - start_time).total_seconds() * 1000
             exec_info.output_data = result
-            exec_info.duration_ms = duration_ms
+            exec_info.duration = datetime.now() - start_time
             exec_info.success = True
             await self._task_interceptor_chain.notify_success(ictx, exec_info)
             await self._task_interceptor_chain.notify_exit(ictx, exec_info)
@@ -1767,9 +1752,8 @@ class Worker:
             return self._make_json_serializable(result)
 
         except Exception as e:
-            duration_ms = (datetime.now() - start_time).total_seconds() * 1000
             exec_info.error = e
-            exec_info.duration_ms = duration_ms
+            exec_info.duration = datetime.now() - start_time
             exec_info.success = False
             await self._task_interceptor_chain.notify_error(ictx, exec_info)
             await self._task_interceptor_chain.notify_exit(ictx, exec_info)
@@ -2009,7 +1993,7 @@ class Worker:
 
         if hasattr(self, "_run_task"):
             try:
-                timeout = (self._config.shutdown_grace_time_ms / 1000.0) + SHUTDOWN_MARGIN_SECS
+                timeout = self._config.shutdown_grace_time.total_seconds() + SHUTDOWN_MARGIN_SECS
                 await asyncio.wait_for(self._run_task, timeout=timeout)
             except asyncio.CancelledError:
                 pass

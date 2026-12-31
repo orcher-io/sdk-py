@@ -72,12 +72,21 @@ async def test_invoke_actor_operation_still_works_with_a_warning() -> None:
     assert result == b"7"
 
 
-async def test_an_actor_timeout_in_milliseconds_still_works_with_a_warning() -> None:
+async def test_an_actor_timeout_is_a_timedelta() -> None:
     connection = FakeConnection(pb.ClientAnswer(value=b"7"))
-    with pytest.warns(DeprecationWarning, match="timeout_ms"):
-        await client_on(connection).actor("Cart", "k").invoke("total", timeout_ms=1500)
+    await (
+        client_on(connection)
+        .actor("Cart", "k")
+        .invoke("total", timeout=timedelta(milliseconds=1500))
+    )
     timeout = connection.calls[0].invoke_actor.operation_timeout.ToTimedelta()
     assert timeout == timedelta(milliseconds=1500)
+
+
+async def test_an_actor_timeout_in_milliseconds_is_refused() -> None:
+    connection = FakeConnection(pb.ClientAnswer(value=b"7"))
+    with pytest.raises(TypeError):
+        await client_on(connection).actor("Cart", "k").invoke("total", timeout_ms=1500)  # type: ignore[call-arg]
 
 
 def _namespace(name: str = "orders") -> pb.Namespace:

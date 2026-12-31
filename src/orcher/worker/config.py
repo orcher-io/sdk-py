@@ -9,8 +9,10 @@ import uuid
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Literal, TypeVar, get_args
 
+from orcher._duration import duration, optional_duration
 from orcher.encryption import Compression, Encryption, check_compression, check_encryption
 
 _T = TypeVar("_T")
@@ -33,10 +35,10 @@ def check_transport(transport: object) -> None:
 
 # The defaults of the options the worker no longer uses, which it warns about
 # when they are set to anything else.
-_IGNORED_DEFAULTS = {
-    "workflow_poll_interval_ms": 100,
-    "task_poll_interval_ms": 100,
-    "force_shutdown_timeout_ms": 60000,
+_IGNORED_DEFAULTS: dict[str, object] = {
+    "workflow_poll_interval": timedelta(milliseconds=100),
+    "task_poll_interval": timedelta(milliseconds=100),
+    "force_shutdown_timeout": timedelta(seconds=60),
     "binary_checksum": None,
 }
 
@@ -69,6 +71,11 @@ def _generate_identity() -> str:
     hostname = os.uname().nodename
     pid = os.getpid()
     return f"service-{hostname}-{pid}-{uuid.uuid4().hex[:8]}"
+
+
+def _millis_from(name: str, default: int) -> timedelta:
+    """The milliseconds variable ``name`` sets, as a timedelta."""
+    return timedelta(milliseconds=int(os.environ.get(name, str(default))))
 
 
 def _optional(value: str | None, parse: Callable[[str], _T]) -> _T | None:
@@ -105,9 +112,9 @@ class WorkerConfig:
         max_concurrent_workflow_executions: Maximum concurrent workflow executions (default: 100)
         max_concurrent_task_executions: Maximum concurrent task executions (default: 100)
         identity: Unique identity for this worker (auto-generated if not provided)
-        workflow_poll_interval_ms: Deprecated and ignored: the worker host waits
+        workflow_poll_interval: Deprecated and ignored: the worker host waits
             for work in long polls, with no interval between them
-        task_poll_interval_ms: Deprecated and ignored, as workflow_poll_interval_ms
+        task_poll_interval: Deprecated and ignored, as workflow_poll_interval
         workflow_poller_count: Number of workflow polls kept open (default: 4)
         task_poller_count: Number of task polls kept open (default: 4)
         max_live_runs: How many workflow runs the worker keeps suspended
@@ -120,8 +127,8 @@ class WorkerConfig:
             another only once idle for a minute. A run not kept (a new worker,
             one that gave up its place) runs from the start as before.
             from_env reads it from {prefix}MAX_LIVE_RUNS.
-        max_loop_delay_ms: Stop claiming new work while the asyncio event loop
-            runs later than this, in milliseconds (default: None, no limit).
+        max_loop_delay: Stop claiming new work while the asyncio event loop
+            runs later than this, a ``timedelta`` (default: None, no limit).
             Work in hand goes on; claiming resumes once the delay is back under
             80% of it. The worker measures the delay every second.
             {prefix}MAX_LOOP_DELAY_MS.
@@ -134,11 +141,11 @@ class WorkerConfig:
         max_cpu: Stop claiming new work while the process uses more than this
             share of the machine's CPUs, from 0 to 1 (default: None, no limit).
             {prefix}MAX_CPU.
-        shutdown_grace_time_ms: How long a stopping worker gives the work it is
-            running to finish, in milliseconds (default: 30000). Workflow
+        shutdown_grace_time: How long a stopping worker gives the work it is
+            running to finish, a ``timedelta`` (default: 30 seconds). Workflow
             activations still unfinished after it are handed back to the
             engine; tasks still running are asked to cancel.
-        force_shutdown_timeout_ms: Deprecated and ignored: a stopping worker is
+        force_shutdown_timeout: Deprecated and ignored: a stopping worker is
             bounded by its shutdown grace
         version_id: Optional code release this worker runs. The server binds an
             execution to it on first claim, so replay stays on the code the
@@ -205,8 +212,8 @@ class WorkerConfig:
     identity: str = field(default_factory=_generate_identity)
 
     # Polling configuration
-    workflow_poll_interval_ms: int = 100
-    task_poll_interval_ms: int = 100
+    workflow_poll_interval: timedelta = timedelta(milliseconds=100)
+    task_poll_interval: timedelta = timedelta(milliseconds=100)
     workflow_poller_count: int = 4
     task_poller_count: int = 4
 
@@ -214,14 +221,14 @@ class WorkerConfig:
     max_live_runs: int = 0
 
     # Pressure: over any of these the worker claims no new work. None: no limit.
-    max_loop_delay_ms: int | None = None
+    max_loop_delay: timedelta | None = None
     max_queue_depth: int | None = None
     max_memory_bytes: int | None = None
     max_cpu: float | None = None
 
     # Shutdown configuration
-    shutdown_grace_time_ms: int = 30000
-    force_shutdown_timeout_ms: int = 60000
+    shutdown_grace_time: timedelta = timedelta(seconds=30)
+    force_shutdown_timeout: timedelta = timedelta(seconds=60)
 
     # Versioning (optional)
     version_id: str | None = None
@@ -281,11 +288,17 @@ class WorkerConfig:
         if self.max_concurrent_task_executions < 1:
             raise ValueError("max_concurrent_task_executions must be >= 1")
 
-        if self.workflow_poll_interval_ms < 1:
-            raise ValueError("workflow_poll_interval_ms must be >= 1")
-
-        if self.task_poll_interval_ms < 1:
-            raise ValueError("task_poll_interval_ms must be >= 1")
+        for name in (
+            "workflow_poll_interval",
+            "task_poll_interval",
+            "shutdown_grace_time",
+            "force_shutdown_timeout",
+        ):
+            if duration(name, getattr(self, name)) < timedelta(0):
+                raise ValueError(f"{name} must not be negative")
+        max_loop_delay = optional_duration("max_loop_delay", self.max_loop_delay)
+        if max_loop_delay is not None and max_loop_delay < timedelta(0):
+            raise ValueError("max_loop_delay must not be negative")
 
         if self.workflow_poller_count < 1:
             raise ValueError("workflow_poller_count must be >= 1")
@@ -296,22 +309,16 @@ class WorkerConfig:
         if self.max_sessions < 1:
             raise ValueError("max_sessions must be >= 1")
 
-        if self.shutdown_grace_time_ms < 0:
-            raise ValueError("shutdown_grace_time_ms must be >= 0")
-
         if self.max_live_runs < 0:
             raise ValueError("max_live_runs must be >= 0")
 
-        for name in ("max_loop_delay_ms", "max_queue_depth", "max_memory_bytes"):
+        for name in ("max_queue_depth", "max_memory_bytes"):
             value = getattr(self, name)
             if value is not None and value < 0:
                 raise ValueError(f"{name} must be >= 0")
 
         if self.max_cpu is not None and not 0 < self.max_cpu <= 1:
             raise ValueError("max_cpu must be greater than 0 and at most 1")
-
-        if self.force_shutdown_timeout_ms < 0:
-            raise ValueError("force_shutdown_timeout_ms must be >= 0")
 
         if (self.tls_client_cert_path is None) != (self.tls_client_key_path is None):
             raise ValueError("tls_client_cert_path and tls_client_key_path must be set together")
@@ -375,21 +382,20 @@ class WorkerConfig:
                 os.environ.get(f"{prefix}MAX_CONCURRENT_TASKS", "100")
             ),
             identity=os.environ.get(f"{prefix}IDENTITY") or _generate_identity(),
-            workflow_poll_interval_ms=int(
-                os.environ.get(f"{prefix}WORKFLOW_POLL_INTERVAL_MS", "100")
-            ),
-            task_poll_interval_ms=int(os.environ.get(f"{prefix}TASK_POLL_INTERVAL_MS", "100")),
+            workflow_poll_interval=_millis_from(f"{prefix}WORKFLOW_POLL_INTERVAL_MS", 100),
+            task_poll_interval=_millis_from(f"{prefix}TASK_POLL_INTERVAL_MS", 100),
             workflow_poller_count=int(os.environ.get(f"{prefix}WORKFLOW_POLLER_COUNT", "4")),
             task_poller_count=int(os.environ.get(f"{prefix}TASK_POLLER_COUNT", "4")),
-            shutdown_grace_time_ms=int(os.environ.get(f"{prefix}SHUTDOWN_GRACE_TIME_MS", "30000")),
+            shutdown_grace_time=_millis_from(f"{prefix}SHUTDOWN_GRACE_TIME_MS", 30000),
             max_live_runs=int(os.environ.get(f"{prefix}MAX_LIVE_RUNS", "0")),
-            max_loop_delay_ms=_optional(os.environ.get(f"{prefix}MAX_LOOP_DELAY_MS"), int),
+            max_loop_delay=_optional(
+                os.environ.get(f"{prefix}MAX_LOOP_DELAY_MS"),
+                lambda ms: timedelta(milliseconds=int(ms)),
+            ),
             max_queue_depth=_optional(os.environ.get(f"{prefix}MAX_QUEUE_DEPTH"), int),
             max_memory_bytes=_optional(os.environ.get(f"{prefix}MAX_MEMORY_BYTES"), int),
             max_cpu=_optional(os.environ.get(f"{prefix}MAX_CPU"), float),
-            force_shutdown_timeout_ms=int(
-                os.environ.get(f"{prefix}FORCE_SHUTDOWN_TIMEOUT_MS", "60000")
-            ),
+            force_shutdown_timeout=_millis_from(f"{prefix}FORCE_SHUTDOWN_TIMEOUT_MS", 60000),
             version_id=_undeclared_if_blank(os.environ.get(f"{prefix}VERSION_ID")),
             binary_checksum=os.environ.get(f"{prefix}BINARY_CHECKSUM"),
             organization_id=os.environ.get(f"{prefix}ORGANIZATION_ID"),

@@ -9,8 +9,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Generic, TypeVar
+
+from orcher._duration import duration
 
 __all__ = [
     "Event",
@@ -113,7 +115,7 @@ class EventQueue(Generic[T]):
         ...     self.queue.put(data)
         >>>
         >>> # In workflow run
-        >>> approval = await queue.get(timeout=24 * 3600)
+        >>> approval = await queue.get(timeout=timedelta(days=1))
     """
 
     def __init__(self, name: str) -> None:
@@ -146,11 +148,11 @@ class EventQueue(Generic[T]):
             )
         )
 
-    async def get(self, timeout: float | None = None) -> T:
+    async def get(self, timeout: timedelta | None = None) -> T:
         """Get an item from the queue.
 
         Args:
-            timeout: Optional timeout in seconds.
+            timeout: Optional time to wait, a ``timedelta``.
 
         Returns:
             The next item from the queue.
@@ -159,7 +161,8 @@ class EventQueue(Generic[T]):
             asyncio.TimeoutError: If timeout expires.
         """
         if timeout is not None:
-            return await asyncio.wait_for(self._queue.get(), timeout=timeout)
+            seconds = duration("timeout", timeout).total_seconds()
+            return await asyncio.wait_for(self._queue.get(), timeout=seconds)
         return await self._queue.get()
 
     def get_nowait(self) -> T | None:

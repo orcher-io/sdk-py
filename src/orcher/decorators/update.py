@@ -13,8 +13,10 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any, TypeVar, get_type_hints
 
+from orcher._duration import optional_duration
 from orcher.decorators.registry import GlobalRegistry, HandlerType, UpdateMetadata
 
 __all__ = ["update"]
@@ -26,7 +28,7 @@ def update(
     *,
     name: str,
     description: str = "",
-    timeout: float | None = None,
+    timeout: timedelta | None = None,
 ) -> Callable[[F], F]:
     """Define an update handler function.
 
@@ -47,7 +49,7 @@ def update(
     Args:
         name: Unique name for the update handler. Used for identification and routing.
         description: Optional description of what this update does.
-        timeout: Optional execution timeout in seconds.
+        timeout: Optional execution timeout, a ``timedelta``.
 
     Returns:
         A decorator that registers the update handler function.
@@ -67,7 +69,7 @@ def update(
         ...     ctx.set_state("address", new_address)
         ...     return {"success": True, "address": new_address}
         >>>
-        >>> @update(name="cancel_order", timeout=30.0)
+        >>> @update(name="cancel_order", timeout=timedelta(seconds=30))
         ... async def cancel_order(ctx: WorkflowContext, reason: str) -> dict:
         ...     status = ctx.get_state("status")
         ...     if status in ("shipped", "delivered"):
@@ -75,6 +77,8 @@ def update(
         ...     ctx.set_state("status", "cancelled")
         ...     return {"success": True, "reason": reason}
     """
+
+    timeout = optional_duration("timeout", timeout)
 
     def decorator(fn: F) -> F:
         if not callable(fn):

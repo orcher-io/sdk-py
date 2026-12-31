@@ -1,6 +1,8 @@
 """Tests for ORCHER decorators."""
 
 
+from datetime import timedelta
+
 import pytest
 
 from orcher import RetryPolicy
@@ -135,15 +137,15 @@ class TestTaskDecorator:
         class OptionsTasks:
             @task(
                 name="options-task",
-                timeout=30.0,
-                heartbeat_timeout=10.0,
+                timeout=timedelta(seconds=30),
+                heartbeat_timeout=timedelta(seconds=10),
                 retry_policy=RetryPolicy(max_attempts=5),
             )
             async def my_task(self, ctx: TaskContext) -> None:
                 pass
 
-        assert OptionsTasks.my_task.__orcher_task_timeout__ == 30.0
-        assert OptionsTasks.my_task.__orcher_task_heartbeat_timeout__ == 10.0
+        assert OptionsTasks.my_task.__orcher_task_timeout__ == timedelta(seconds=30)
+        assert OptionsTasks.my_task.__orcher_task_heartbeat_timeout__ == timedelta(seconds=10)
         assert OptionsTasks.my_task.__orcher_task_retry_policy__ == RetryPolicy(max_attempts=5)
 
     def test_task_missing_ctx_parameter(self) -> None:
@@ -257,7 +259,7 @@ class TestTasks:
         from orcher.decorators import GlobalRegistry
 
         class MetadataTasks:
-            @task(name="meta-task", timeout=60.0)
+            @task(name="meta-task", timeout=timedelta(minutes=1))
             async def meta_task(self, ctx: TaskContext) -> None:
                 pass
 
@@ -268,7 +270,7 @@ class TestTasks:
         assert metadata.name == "meta-task"
         assert metadata.handler_class is MetadataTasks
         assert metadata.method_name == "meta_task"
-        assert metadata.timeout == 60.0
+        assert metadata.timeout == timedelta(minutes=1)
 
     def test_duplicate_task_name_raises(self) -> None:
         """Test that duplicate task names raise error."""

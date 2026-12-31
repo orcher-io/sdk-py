@@ -53,7 +53,7 @@ class TestTimeController:
         initial = datetime(2025, 1, 1, 12, 0, 0)
         controller = TimeController(initial)
 
-        await controller.advance(5000)  # 5 seconds
+        await controller.advance(timedelta(seconds=5))  # 5 seconds
 
         expected = initial + timedelta(seconds=5)
         assert controller.now() == expected
@@ -85,12 +85,12 @@ class TestTimeController:
         controller = TimeController(datetime(2025, 1, 1))
         fired = []
 
-        controller.create_timer(5000, lambda: fired.append("timer1"))
+        controller.create_timer(timedelta(seconds=5), lambda: fired.append("timer1"))
 
-        await controller.advance(3000)
+        await controller.advance(timedelta(seconds=3))
         assert fired == []  # Not fired yet
 
-        await controller.advance(3000)
+        await controller.advance(timedelta(seconds=3))
         assert fired == ["timer1"]  # Now fired
 
     @pytest.mark.asyncio
@@ -99,11 +99,11 @@ class TestTimeController:
         controller = TimeController(datetime(2025, 1, 1))
         fired = []
 
-        controller.create_timer(5000, lambda: fired.append("timer1"))
-        controller.create_timer(3000, lambda: fired.append("timer2"))
-        controller.create_timer(7000, lambda: fired.append("timer3"))
+        controller.create_timer(timedelta(seconds=5), lambda: fired.append("timer1"))
+        controller.create_timer(timedelta(seconds=3), lambda: fired.append("timer2"))
+        controller.create_timer(timedelta(seconds=7), lambda: fired.append("timer3"))
 
-        await controller.advance(10000)
+        await controller.advance(timedelta(seconds=10))
 
         assert fired == ["timer2", "timer1", "timer3"]
 
@@ -111,7 +111,7 @@ class TestTimeController:
         """Test cancelling a timer."""
         controller = TimeController(datetime(2025, 1, 1))
 
-        timer_id = controller.create_timer(5000, lambda: None)
+        timer_id = controller.create_timer(timedelta(seconds=5), lambda: None)
         assert controller.get_pending_timer_count() == 1
 
         result = controller.cancel_timer(timer_id)
@@ -124,16 +124,16 @@ class TestTimeController:
         controller = TimeController(datetime(2025, 1, 1))
         fired = []
 
-        timer_id = controller.create_timer(5000, lambda: fired.append("timer"))
+        timer_id = controller.create_timer(timedelta(seconds=5), lambda: fired.append("timer"))
         controller.cancel_timer(timer_id)
 
-        await controller.advance(10000)
+        await controller.advance(timedelta(seconds=10))
         assert fired == []
 
     def test_elapsed_time(self) -> None:
         """Test elapsed time calculation."""
         controller = TimeController(datetime(2025, 1, 1))
-        assert controller.elapsed_ms() == 0
+        assert controller.elapsed() == timedelta()
 
     @pytest.mark.asyncio
     async def test_run_all_timers(self) -> None:
@@ -141,9 +141,9 @@ class TestTimeController:
         controller = TimeController(datetime(2025, 1, 1))
         fired = []
 
-        controller.create_timer(5000, lambda: fired.append(1))
-        controller.create_timer(10000, lambda: fired.append(2))
-        controller.create_timer(15000, lambda: fired.append(3))
+        controller.create_timer(timedelta(seconds=5), lambda: fired.append(1))
+        controller.create_timer(timedelta(seconds=10), lambda: fired.append(2))
+        controller.create_timer(timedelta(seconds=15), lambda: fired.append(3))
 
         await controller.run_all_timers()
 
@@ -154,7 +154,7 @@ class TestTimeController:
         initial = datetime(2025, 1, 1)
         controller = TimeController(initial)
         controller.set_time(datetime(2025, 6, 1))
-        controller.create_timer(1000, lambda: None)
+        controller.create_timer(timedelta(seconds=1), lambda: None)
 
         controller.reset()
 
@@ -364,7 +364,7 @@ class TestTestWorkflowEnvironment:
             TestEnvOptions(
                 namespace="custom",
                 task_queue="custom-queue",
-                timeout_ms=5000,
+                timeout=timedelta(seconds=5),
             )
         )
 
@@ -514,7 +514,7 @@ class TestTestWorkflowEnvironment:
 
         assert env.get_current_time() == datetime(2025, 1, 1, 12, 0, 0)
 
-        await env.advance_time(60000)  # 1 minute
+        await env.advance_time(timedelta(minutes=1))  # 1 minute
 
         assert env.get_current_time() == datetime(2025, 1, 1, 12, 1, 0)
 

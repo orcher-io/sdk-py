@@ -9,10 +9,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import warnings
 from datetime import timedelta
 from typing import Any
 
+from orcher._duration import optional_duration
 from orcher._proto import client_pb2
 from orcher.stream import DEFAULT_STREAM, StreamReader
 
@@ -110,7 +110,6 @@ class ActorInvocationClient:
         input_data: Any = NO_INPUT,
         *,
         timeout: timedelta | None = None,
-        timeout_ms: int | None = None,
     ) -> Any:
         """Invoke an actor operation and wait for the result.
 
@@ -120,9 +119,8 @@ class ActorInvocationClient:
                 spread as keyword arguments; anything else is passed as one
                 argument. Left out, the operation is called with no argument;
                 ``None`` is passed as an argument of ``None``.
-            timeout: How long to wait for the result (default: 30 seconds).
-            timeout_ms: Deprecated since 0.6.0: pass ``timeout`` as a
-                ``timedelta``.
+            timeout: How long to wait for the result, a ``timedelta``
+                (default: 30 seconds).
 
         Returns:
             The operation result (JSON-deserialized), or None if nothing that
@@ -132,9 +130,9 @@ class ActorInvocationClient:
         # No payload when there is no input, as the TypeScript SDK sends: the
         # worker then calls the operation with no argument. JSON null would
         # arrive as a positional None.
-        return await self._invoke(operation, input_data, _timeout_ms(timeout, timeout_ms))
+        return await self._invoke(operation, input_data, _limit(timeout))
 
-    async def _invoke(self, operation: str, input_data: Any, timeout_ms: int | None) -> Any:
+    async def _invoke(self, operation: str, input_data: Any, timeout: timedelta | None) -> Any:
         payload = b"" if input_data is NO_INPUT else json.dumps(input_data).encode("utf-8")
 
         # The client's own method, or a bridge's (the native one).
@@ -147,7 +145,7 @@ class ActorInvocationClient:
                 key=self._key,
                 operation=operation,
                 payload=payload,
-                timeout_ms=timeout_ms,
+                timeout=timeout,
             )
             # An operation that returned nothing may answer with no bytes.
             if result_bytes:
@@ -167,7 +165,6 @@ class ActorInvocationClient:
         input_data: Any = NO_INPUT,
         *,
         timeout: timedelta | None = None,
-        timeout_ms: int | None = None,
     ) -> None:
         """Invoke an operation without waiting for its result.
 
@@ -178,12 +175,11 @@ class ActorInvocationClient:
             operation: Operation name to invoke.
             input_data: The operation's argument, as for :meth:`invoke`.
             timeout: How long the operation may take, as for :meth:`invoke`.
-            timeout_ms: Deprecated since 0.6.0: pass ``timeout``.
         """
-        timeout_ms = _timeout_ms(timeout, timeout_ms)
+        limit = _limit(timeout)
         # The operation is invoked as invoke() does, in a task of its own that
         # nothing waits for; a failure is logged.
-        sending = asyncio.ensure_future(self._invoke(operation, input_data, timeout_ms))
+        sending = asyncio.ensure_future(self._invoke(operation, input_data, limit))
         _sends_in_flight.add(sending)
         sending.add_done_callback(self._sent)
 
@@ -198,21 +194,7 @@ class ActorInvocationClient:
             )
 
 
-def _timeout_ms(timeout: timedelta | None, timeout_ms: int | None) -> int | None:
-    """The limit in milliseconds, from ``timeout`` or the deprecated
-    ``timeout_ms``."""
-    if timeout_ms is not None:
-        if timeout is not None:
-            raise TypeError("pass timeout or timeout_ms, not both")
-        warnings.warn(
-            "timeout_ms is deprecated: pass timeout as a timedelta, "
-            "e.g. timeout=timedelta(seconds=30)",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        return timeout_ms
-    if timeout is None:
-        return None
-    if not isinstance(timeout, timedelta):
-        raise TypeError("timeout takes a timedelta")
-    return max(1, round(timeout.total_seconds() * 1000))
+def _limit(timeout: object) -> timedelta | None:
+    """The operation's limit: at least a millisecond, as the engine takes it."""
+    limit = optional_duration("timeout", timeout)
+    return None if limit is None else max(limit, timedelta(milliseconds=1))

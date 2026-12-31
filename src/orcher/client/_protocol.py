@@ -156,10 +156,11 @@ def _time(message: Any, name: str) -> datetime | None:
     return t.ToDatetime(tzinfo=UTC)
 
 
-def _seconds(message: Any, name: str) -> int | None:
+def _duration(message: Any, name: str) -> timedelta | None:
     if not message.HasField(name):
         return None
-    return int(getattr(message, name).ToTimedelta().total_seconds())
+    value: timedelta = getattr(message, name).ToTimedelta()
+    return value
 
 
 def _parent(summary: pb.WorkflowSummary) -> ParentExecutionInfo | None:
@@ -183,7 +184,7 @@ def execution_info(summary: pb.WorkflowSummary) -> WorkflowExecutionInfo:
         status=status(summary.status),
         start_time=_time(summary, "start_time"),
         close_time=_time(summary, "close_time"),
-        execution_duration_seconds=_seconds(summary, "execution_duration"),
+        execution_duration=_duration(summary, "execution_duration"),
         journal_length=summary.journal_length,
         parent_execution=_parent(summary),
         labels=dict(summary.labels),
@@ -222,9 +223,9 @@ def description(d: pb.WorkflowDescription) -> WorkflowExecutionDescription:
         c = d.config
         config = WorkflowExecutionConfig(
             task_queue=c.task_queue,
-            execution_timeout_seconds=_seconds(c, "execution_timeout"),
-            run_timeout_seconds=_seconds(c, "run_timeout"),
-            default_task_timeout_seconds=_seconds(c, "task_timeout"),
+            execution_timeout=_duration(c, "execution_timeout"),
+            run_timeout=_duration(c, "run_timeout"),
+            task_timeout=_duration(c, "task_timeout"),
             retry_policy=_retry_policy(c.retry_policy) if c.HasField("retry_policy") else None,
             cron_schedule=c.cron_schedule,
         )

@@ -17,6 +17,38 @@ To find what your code still uses, run its tests with
 
 ## Unreleased
 
+Every length of time is now a `timedelta`, as in Go, Java and Rust. A bare
+number had no unit: `timeout=30` was 30 seconds on `@task` and 30
+milliseconds on the worker builder, and nothing in the number said which.
+Anything that takes a length of time now refuses a number with a `TypeError`
+that says to pass a `timedelta`, and names ending in `_ms` or `_seconds` lose
+the suffix. Values the SDK gives back are `timedelta`s too.
+
+| Before | Now |
+| --- | --- |
+| `@task(timeout=30.0, heartbeat_timeout=10.0)` | `@task(timeout=timedelta(seconds=30), heartbeat_timeout=timedelta(seconds=10))` |
+| `@query(timeout=..., cache_ttl=...)`, `@update(timeout=...)`, actor `@operation(timeout=...)` as numbers | the same names, as `timedelta`s |
+| `actor(...).invoke(op, timeout_ms=1500)`, `client.invoke_actor_operation(..., timeout_ms=...)` | `timeout=timedelta(milliseconds=1500)` |
+| `events.get(timeout=3600)` | `events.get(timeout=timedelta(hours=1))` |
+| `WorkerBuilder().shutdown_grace_time(30000)` and the other builder durations as numbers | `.shutdown_grace_time(timedelta(seconds=30))` |
+| `.pressure_limits(max_loop_delay_ms=200)` | `.pressure_limits(max_loop_delay=timedelta(milliseconds=200))` |
+| `WorkerConfig(workflow_poll_interval_ms=, task_poll_interval_ms=, max_loop_delay_ms=, shutdown_grace_time_ms=, force_shutdown_timeout_ms=)` | `workflow_poll_interval=`, `task_poll_interval=`, `max_loop_delay=`, `shutdown_grace_time=`, `force_shutdown_timeout=` |
+| `worker.shutdown(timeout_ms=...)` (it had no effect) | `worker.shutdown()`; set `shutdown_grace_time` on the worker |
+| `WorkflowExecutionConfig(execution_timeout_seconds=, run_timeout_seconds=, default_task_timeout_seconds=)` | `execution_timeout=`, `run_timeout=`, `task_timeout=` |
+| `WorkflowExecutionInfo.execution_duration_seconds` | `execution_duration` |
+| `ServiceStats.uptime_seconds` | `uptime` |
+| `ExecutionInfo.duration_ms` (interceptors), task execution `duration_ms` | `duration` |
+| `TimeoutFailure.timeout_duration_ms`, and `task_timeout(timeout_duration_ms=)`, `workflow_timeout(timeout_duration_ms=)` | `timeout_duration` |
+| Testing: `env.advance_time(5000)`, `controller.advance(5000)`, `controller.create_timer(5000, fn)` | `timedelta(seconds=5)` in each |
+| Testing: `env.sleep(5)` with a number | `env.sleep(timedelta(seconds=5))` |
+| Testing: `TestEnvOptions(timeout_ms=)`, `WorkflowExecutionOptions(timeout_ms=)`, `.with_timeout_ms(60000)` | `timeout=`, `.with_timeout(timedelta(minutes=1))` |
+| Testing: `resolves_after(value, 5000)`, `rejects_after(error, 5000)` | `timedelta(seconds=5)` as the delay |
+| Testing: `TaskCall.duration_ms`, `TimerExecution.duration_ms`, `TestEnvStats.total_execution_time_ms`, `controller.elapsed_ms()` | `duration`, `duration`, `total_execution_time`, `controller.elapsed()` |
+
+Environment variables keep their names, such as
+`ORCHER_SHUTDOWN_GRACE_TIME_MS`, and are still read as milliseconds.
+`retention_days` stays a whole number of days, as Go's `RetentionDays` is.
+
 The native core's log lines now go to Python's `logging`, on the
 `orcher.core` logger, in place of their own coloured lines on stderr. By
 default only its warnings and errors are written. Enable `orcher.core` (or

@@ -9,8 +9,10 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any, TypeVar, get_type_hints
 
+from orcher._duration import optional_duration
 from orcher.decorators.registry import GlobalRegistry, HandlerType, QueryMetadata
 
 __all__ = ["query"]
@@ -22,8 +24,8 @@ def query(
     *,
     name: str,
     description: str = "",
-    timeout: float | None = None,
-    cache_ttl: float | None = None,
+    timeout: timedelta | None = None,
+    cache_ttl: timedelta | None = None,
 ) -> Callable[[F], F]:
     """Define a query handler function.
 
@@ -38,8 +40,8 @@ def query(
     Args:
         name: Unique name for the query handler. Used for identification and routing.
         description: Optional description of what this query returns.
-        timeout: Optional execution timeout in seconds.
-        cache_ttl: Optional cache TTL in seconds for query results.
+        timeout: Optional execution timeout, a ``timedelta``.
+        cache_ttl: Optional time to cache query results, a ``timedelta``.
 
     Returns:
         A decorator that registers the query handler function.
@@ -61,6 +63,9 @@ def query(
         ...     total = ctx.get_state("total_items", 1)
         ...     return {"done": done, "total": total, "pct": done / total * 100}
     """
+
+    timeout = optional_duration("timeout", timeout)
+    cache_ttl = optional_duration("cache_ttl", cache_ttl)
 
     def decorator(fn: F) -> F:
         if not callable(fn):

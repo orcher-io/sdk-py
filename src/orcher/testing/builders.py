@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
+from orcher._duration import duration
 from orcher.testing.types import (
     ChildWorkflowExecution,
     ErrorMockStrategy,
@@ -43,7 +44,7 @@ class WorkflowExecutionBuilder:
     Default configuration:
     - Random workflow_id (UUID)
     - task_queue: "test-queue"
-    - timeout_ms: 30000 (30 seconds)
+    - timeout: 30 seconds
     - initial_state: {} (empty dict)
     - trace: True
 
@@ -51,7 +52,7 @@ class WorkflowExecutionBuilder:
         >>> options = (
         ...     WorkflowExecutionBuilder()
         ...     .with_workflow_id("wf-123")
-        ...     .with_timeout_ms(60000)
+        ...     .with_timeout(timedelta(minutes=1))
         ...     .with_initial_state({"count": 0})
         ...     .build()
         ... )
@@ -61,7 +62,7 @@ class WorkflowExecutionBuilder:
         """Initialize builder with default values."""
         self._workflow_id: str | None = None
         self._task_queue: str = "test-queue"
-        self._timeout_ms: int = 30000
+        self._timeout = timedelta(seconds=30)
         self._initial_state: dict[str, Any] = {}
         self._trace: bool = True
 
@@ -91,17 +92,17 @@ class WorkflowExecutionBuilder:
         self._task_queue = task_queue
         return self
 
-    def with_timeout_ms(self, timeout_ms: int) -> WorkflowExecutionBuilder:
+    def with_timeout(self, timeout: timedelta) -> WorkflowExecutionBuilder:
         """
-        Set the execution timeout in milliseconds.
+        Set the execution timeout.
 
         Args:
-            timeout_ms: Timeout in milliseconds
+            timeout: Timeout, a ``timedelta``
 
         Returns:
             Self for chaining
         """
-        self._timeout_ms = timeout_ms
+        self._timeout = duration("timeout", timeout)
         return self
 
     def with_initial_state(self, state: dict[str, Any]) -> WorkflowExecutionBuilder:
@@ -142,7 +143,7 @@ class WorkflowExecutionBuilder:
         return WorkflowExecutionOptions(
             workflow_id=workflow_id,
             task_queue=self._task_queue,
-            timeout_ms=self._timeout_ms,
+            timeout=self._timeout,
             initial_state=self._initial_state.copy(),
             trace=self._trace,
         )

@@ -27,8 +27,10 @@ from __future__ import annotations
 import inspect
 import logging
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
+from orcher._duration import optional_duration
 from orcher.actor.types import ActorMetadata, OperationMetadata, OperationMode
 from orcher.decorators.registry import GlobalRegistry
 
@@ -43,17 +45,19 @@ _OPERATION_ATTR = "__orcher_operation__"
 def operation(
     mode: OperationMode = OperationMode.EXCLUSIVE,
     *,
-    timeout: float | None = None,
+    timeout: timedelta | None = None,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Mark a method as an actor operation.
 
     Args:
         mode: Execution mode (EXCLUSIVE for writes, SHARED for reads).
-        timeout: Optional timeout in seconds for this operation.
+        timeout: Optional timeout for this operation, a ``timedelta``.
 
     Returns:
         Decorator that marks the method with operation metadata.
     """
+
+    timeout = optional_duration("timeout", timeout)
 
     def decorator(method: Callable[..., Any]) -> Callable[..., Any]:
         setattr(

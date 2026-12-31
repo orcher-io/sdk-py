@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any, TypeVar
 
 from orcher.actor.state.mock import MockStateBackend
@@ -28,10 +29,10 @@ class ActorStateClientConfig:
     """Configuration for the actor state client."""
 
     server_url: str = "http://localhost:8080"
-    timeout: float = 10.0
+    timeout: timedelta = timedelta(seconds=10)
     max_retries: int = 3
     enable_cache: bool = True
-    cache_ttl: float = 60.0
+    cache_ttl: timedelta = timedelta(seconds=60)
     auth_token: str | None = None
 
 

@@ -17,6 +17,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
+from orcher._duration import duration as check_duration
 from orcher._internal.arguments import pack_arguments, unpack_arguments
 from orcher.errors import ErrorCode, WorkflowError, WorkflowSuspendedError
 from orcher.testing.mocks import MockTaskBuilder, MockTaskRegistry
@@ -94,7 +95,7 @@ class TestWorkflowEnvironment:
             >>> env = TestWorkflowEnvironment(TestEnvOptions(
             ...     namespace="test",
             ...     task_queue="test-queue",
-            ...     timeout_ms=5000,
+            ...     timeout=timedelta(seconds=5),
             ... ))
         """
         self._options = options or TestEnvOptions()
@@ -223,9 +224,7 @@ class TestWorkflowEnvironment:
             trace.end_time = self._time_controller.now()
 
             self._stats.workflows_executed += 1
-            self._stats.total_execution_time_ms += (
-                datetime.now() - start_time
-            ).total_seconds() * 1000
+            self._stats.total_execution_time += datetime.now() - start_time
 
             return result
 
@@ -236,9 +235,7 @@ class TestWorkflowEnvironment:
             trace.end_time = self._time_controller.now()
 
             self._stats.workflows_executed += 1
-            self._stats.total_execution_time_ms += (
-                datetime.now() - start_time
-            ).total_seconds() * 1000
+            self._stats.total_execution_time += datetime.now() - start_time
 
             raise
 
@@ -265,7 +262,7 @@ class TestWorkflowEnvironment:
         Example:
             >>> task = await env.start_workflow(LongWorkflow, input_data)
             >>> # Do other things...
-            >>> await env.advance_time(5000)
+            >>> await env.advance_time(timedelta(seconds=5))
             >>> result = await task
 
         The workflow runs until it first waits before this returns, so the
@@ -437,19 +434,19 @@ class TestWorkflowEnvironment:
     # Time Control
     # =========================================================================
 
-    async def advance_time(self, ms: int) -> None:
+    async def advance_time(self, by: timedelta) -> None:
         """
-        Advance time by specified milliseconds.
+        Advance time by ``by``.
 
         Fires all timers that expire during advancement.
 
         Args:
-            ms: Milliseconds to advance
+            by: How far to advance, a ``timedelta``
 
         Example:
-            >>> await env.advance_time(5000)  # Advance 5 seconds
+            >>> await env.advance_time(timedelta(seconds=5))
         """
-        await self._time_controller.advance(ms)
+        await self._time_controller.advance(by)
 
     async def advance_time_to(self, target_time: datetime) -> None:
         """
@@ -696,7 +693,7 @@ class TestWorkflowEnvironment:
             queries_handled=self._stats.queries_handled,
             child_workflows_spawned=self._stats.child_workflows_spawned,
             timers_created=self._stats.timers_created,
-            total_execution_time_ms=self._stats.total_execution_time_ms,
+            total_execution_time=self._stats.total_execution_time,
         )
 
     def get_summary(self) -> str:
@@ -722,7 +719,7 @@ class TestWorkflowEnvironment:
             f"- Tasks Executed: {self._stats.tasks_executed}",
             f"- Events Sent: {self._stats.events_sent}",
             f"- Timers Created: {self._stats.timers_created}",
-            f"- Total Execution Time: {self._stats.total_execution_time_ms:.1f}ms",
+            f"- Total Execution Time: {self._stats.total_execution_time}",
             "",
             f"Current Time: {self._time_controller.now().isoformat()}",
             f"Pending Timers: {self._time_controller.get_pending_timer_count()}",
@@ -974,16 +971,15 @@ class TestWorkflowContext:
 
     # ── Timers ───────────────────────────────────────────────────────
 
-    async def sleep(self, duration: timedelta | float) -> None:
+    async def sleep(self, duration: timedelta) -> None:
         """
         Sleep for the specified duration (advances test time).
 
         The environment's time moves forward by ``duration`` at once, firing
-        the timers due on the way. Pass a ``timedelta``; a bare number is
-        taken as seconds.
+        the timers due on the way.
 
         Args:
-            duration: How long to sleep — a ``timedelta`` or seconds as a number.
+            duration: How long to sleep, a ``timedelta``.
 
         Example:
             >>> await ctx.sleep(timedelta(hours=1))
@@ -994,20 +990,18 @@ class TestWorkflowContext:
         """Sleep, as :meth:`sleep` does, on a timer with the given id."""
         await self._sleep(timer_id, duration)
 
-    async def _sleep(self, timer_id: str | None, duration: timedelta | float) -> None:
+    async def _sleep(self, timer_id: str | None, duration: timedelta) -> None:
         self._deliver_cancel()
-        if isinstance(duration, (int, float)):
-            duration = timedelta(seconds=duration)
-        duration_ms = int(duration.total_seconds() * 1000)
+        duration = check_duration("duration", duration)
         created_at = self._time_controller.now()
         timer = TimerExecution(
             timer_id=timer_id or f"timer-{len(self._trace.timers) + 1}",
-            duration_ms=duration_ms,
+            duration=duration,
             created_at=created_at,
-            fire_at=created_at + timedelta(milliseconds=duration_ms),
+            fire_at=created_at + duration,
         )
         self._trace.timers.append(timer)
-        await self._time_controller.advance(duration_ms)
+        await self._time_controller.advance(duration)
         timer.fired = True
         self._stats.timers_created += 1
 
@@ -1047,9 +1041,7 @@ class TestWorkflowContext:
                         TimeoutError(f"Timed out after {timeout} waiting for event {event_name!r}")
                     )
 
-            deadline = self._time_controller.create_timer(
-                int(timeout.total_seconds() * 1000), expire
-            )
+            deadline = self._time_controller.create_timer(timeout, expire)
         try:
             data = await self._block(wait, abandon=True)
         finally:

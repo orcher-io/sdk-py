@@ -12,6 +12,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from orcher._duration import duration, optional_duration
 from orcher.encryption import Compression, Encryption, check_compression, check_encryption
 from orcher.interceptors.base import (
     Interceptor,
@@ -29,18 +30,6 @@ from orcher.worker.config import (
 
 if TYPE_CHECKING:
     from orcher.worker.worker import Worker
-
-
-def _to_millis(value: timedelta | int) -> int:
-    """Normalize a duration option to milliseconds.
-
-    Accepts a ``timedelta``, which states its unit at the call site, or a bare
-    ``int`` of milliseconds. A bare number lets a seconds/milliseconds mix-up
-    pass silently, so ``timedelta`` is preferred; ``int`` remains supported.
-    """
-    if isinstance(value, timedelta):
-        return int(value.total_seconds() * 1000)
-    return value
 
 
 class WorkerBuilder:
@@ -82,12 +71,12 @@ class WorkerBuilder:
         self._max_concurrent_workflow_executions: int = 100
         self._max_concurrent_task_executions: int = 100
         self._identity: str | None = None
-        self._workflow_poll_interval_ms: int = 100
-        self._task_poll_interval_ms: int = 100
+        self._workflow_poll_interval = timedelta(milliseconds=100)
+        self._task_poll_interval = timedelta(milliseconds=100)
         self._workflow_poller_count: int = 4
         self._task_poller_count: int = 4
-        self._shutdown_grace_time_ms: int = 30000
-        self._force_shutdown_timeout_ms: int = 60000
+        self._shutdown_grace_time = timedelta(seconds=30)
+        self._force_shutdown_timeout = timedelta(seconds=60)
         # Read from the environment like ORCHER_VERSION_ID, so a deployment
         # turns live runs on whether the worker is built here or by from_env.
         self._max_live_runs: int = int(os.environ.get("ORCHER_MAX_LIVE_RUNS") or "0")
@@ -205,34 +194,34 @@ class WorkerBuilder:
         self._identity = identity
         return self
 
-    def workflow_poll_interval(self, interval: timedelta | int) -> WorkerBuilder:
+    def workflow_poll_interval(self, interval: timedelta) -> WorkerBuilder:
         """
         Deprecated, and ignored: the worker host waits for work in long polls
         and hands it over as it arrives, with no interval between polls.
 
         Args:
-            interval: Polling interval as a ``timedelta``, or milliseconds as an ``int``
+            interval: Polling interval, a ``timedelta``
 
         Returns:
             Builder instance for chaining
         """
+        self._workflow_poll_interval = duration("interval", interval)
         warn_ignored("workflow_poll_interval")
-        self._workflow_poll_interval_ms = _to_millis(interval)
         return self
 
-    def task_poll_interval(self, interval: timedelta | int) -> WorkerBuilder:
+    def task_poll_interval(self, interval: timedelta) -> WorkerBuilder:
         """
         Deprecated, and ignored: the worker host waits for work in long polls
         and hands it over as it arrives, with no interval between polls.
 
         Args:
-            interval: Polling interval as a ``timedelta``, or milliseconds as an ``int``
+            interval: Polling interval, a ``timedelta``
 
         Returns:
             Builder instance for chaining
         """
+        self._task_poll_interval = duration("interval", interval)
         warn_ignored("task_poll_interval")
-        self._task_poll_interval_ms = _to_millis(interval)
         return self
 
     def workflow_poller_count(self, count: int) -> WorkerBuilder:
@@ -304,18 +293,18 @@ class WorkerBuilder:
     def pressure_limits(
         self,
         *,
-        max_loop_delay_ms: int | None = None,
+        max_loop_delay: timedelta | None = None,
         max_queue_depth: int | None = None,
         max_memory_bytes: int | None = None,
         max_cpu: float | None = None,
     ) -> WorkerBuilder:
         """Stop claiming new work while the worker is over one of these limits
         (default: none). Work in hand goes on, and claiming resumes once every
-        signal is back under 80% of its limit. See ``WorkerConfig.max_loop_delay_ms``
+        signal is back under 80% of its limit. See ``WorkerConfig.max_loop_delay``
         and the fields after it.
 
         Args:
-            max_loop_delay_ms: How late the event loop may run, in milliseconds
+            max_loop_delay: How late the event loop may run, a ``timedelta``
             max_queue_depth: How many callbacks may wait to run on the loop
             max_memory_bytes: How much memory the process may hold
             max_cpu: How much of the machine's CPU the process may use, 0 to 1
@@ -324,7 +313,7 @@ class WorkerBuilder:
             Builder instance for chaining
         """
         self._pressure_limits = {
-            "max_loop_delay_ms": max_loop_delay_ms,
+            "max_loop_delay": optional_duration("max_loop_delay", max_loop_delay),
             "max_queue_depth": max_queue_depth,
             "max_memory_bytes": max_memory_bytes,
             "max_cpu": max_cpu,
@@ -345,33 +334,33 @@ class WorkerBuilder:
         self._max_live_runs = max_count
         return self
 
-    def shutdown_grace_time(self, timeout: timedelta | int) -> WorkerBuilder:
+    def shutdown_grace_time(self, timeout: timedelta) -> WorkerBuilder:
         """
         Set shutdown grace time.
 
         Args:
-            timeout: Grace time as a ``timedelta``, or milliseconds as an ``int``
+            timeout: Grace time, a ``timedelta``
 
         Returns:
             Builder instance for chaining
         """
-        self._shutdown_grace_time_ms = _to_millis(timeout)
+        self._shutdown_grace_time = duration("timeout", timeout)
         return self
 
-    def force_shutdown_timeout(self, timeout: timedelta | int) -> WorkerBuilder:
+    def force_shutdown_timeout(self, timeout: timedelta) -> WorkerBuilder:
         """
         Deprecated, and ignored: a stopping worker is bounded by its shutdown
         grace (``shutdown_grace_time``), after which the worker host hands
         back what is unfinished and stops.
 
         Args:
-            timeout: Timeout as a ``timedelta``, or milliseconds as an ``int``
+            timeout: Timeout, a ``timedelta``
 
         Returns:
             Builder instance for chaining
         """
+        self._force_shutdown_timeout = duration("timeout", timeout)
         warn_ignored("force_shutdown_timeout")
-        self._force_shutdown_timeout_ms = _to_millis(timeout)
         return self
 
     def version_id(self, version_id: str) -> WorkerBuilder:
@@ -766,12 +755,12 @@ class WorkerBuilder:
             "task_queue": self._task_queue,
             "max_concurrent_workflow_executions": self._max_concurrent_workflow_executions,
             "max_concurrent_task_executions": self._max_concurrent_task_executions,
-            "workflow_poll_interval_ms": self._workflow_poll_interval_ms,
-            "task_poll_interval_ms": self._task_poll_interval_ms,
+            "workflow_poll_interval": self._workflow_poll_interval,
+            "task_poll_interval": self._task_poll_interval,
             "workflow_poller_count": self._workflow_poller_count,
             "task_poller_count": self._task_poller_count,
-            "shutdown_grace_time_ms": self._shutdown_grace_time_ms,
-            "force_shutdown_timeout_ms": self._force_shutdown_timeout_ms,
+            "shutdown_grace_time": self._shutdown_grace_time,
+            "force_shutdown_timeout": self._force_shutdown_timeout,
             "actor_poller_count": self._actor_poller_count,
             "max_concurrent_actor_operations": self._max_concurrent_actor_operations,
             "max_sessions": self._max_sessions,

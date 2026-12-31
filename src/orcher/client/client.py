@@ -7,6 +7,7 @@ import warnings
 from datetime import timedelta
 from typing import Any
 
+from orcher._duration import optional_duration
 from orcher._internal.arguments import pack_arguments
 from orcher._proto import client_pb2 as pb
 from orcher.actor.client import NO_INPUT, ActorInvocationClient
@@ -226,7 +227,7 @@ class Client:
         key: str,
         operation: str,
         payload: bytes,
-        timeout_ms: int | None = None,
+        timeout: timedelta | None = None,
     ) -> bytes:
         """Deprecated since 0.6.0: use :meth:`invoke_actor`, which encodes the
         input and decodes the result, or ``client.actor(..).invoke(..)``.
@@ -242,7 +243,7 @@ class Client:
             key=key,
             operation=operation,
             payload=payload,
-            timeout_ms=timeout_ms,
+            timeout=optional_duration("timeout", timeout),
         )
 
     async def _invoke_actor_bytes(
@@ -252,7 +253,7 @@ class Client:
         key: str,
         operation: str,
         payload: bytes,
-        timeout_ms: int | None = None,
+        timeout: timedelta | None = None,
     ) -> bytes:
         """Invoke an actor operation and wait for its result.
 
@@ -267,7 +268,7 @@ class Client:
             key: Which instance of the actor.
             operation: The operation to run.
             payload: The operation's input, as its JSON encoding.
-            timeout_ms: How long to wait for the result; 30 seconds when None.
+            timeout: How long to wait for the result; 30 seconds when None.
 
         Returns:
             The operation's result, as its JSON encoding.
@@ -284,9 +285,7 @@ class Client:
             payload=payload,
         )
         invoke.operation_timeout.CopyFrom(
-            _protocol.duration(
-                timedelta(milliseconds=timeout_ms if timeout_ms is not None else 30_000)
-            )
+            _protocol.duration(timeout if timeout is not None else timedelta(seconds=30))
         )
         try:
             answer = await self._call(pb.ClientCall(invoke_actor=invoke))

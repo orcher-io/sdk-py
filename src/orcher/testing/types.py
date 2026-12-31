@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
@@ -48,7 +48,7 @@ class TaskCall:
     output: Any | None = None
     error: Exception | None = None
     timestamp: datetime = field(default_factory=datetime.now)
-    duration_ms: float | None = None
+    duration: timedelta | None = None
 
 
 @dataclass
@@ -88,7 +88,7 @@ class TimerExecution:
     """Record of a timer execution."""
 
     timer_id: str
-    duration_ms: int
+    duration: timedelta
     created_at: datetime
     fire_at: datetime
     fired: bool = False
@@ -140,7 +140,7 @@ class WorkflowTestEnvOptions:
     capture_snapshots: bool = False
     enable_tracing: bool = True
     initial_time: datetime | None = None
-    timeout_ms: int = 30000
+    timeout: timedelta = timedelta(seconds=30)
     strict_mode: bool = False
 
 
@@ -156,7 +156,7 @@ class WorkflowExecutionOptions:
 
     workflow_id: str | None = None
     task_queue: str | None = None
-    timeout_ms: int | None = None
+    timeout: timedelta | None = None
     initial_state: dict[str, Any] | None = None
     trace: bool = True
 
@@ -175,7 +175,7 @@ class TestEnvStats:
     queries_handled: int = 0
     child_workflows_spawned: int = 0
     timers_created: int = 0
-    total_execution_time_ms: float = 0.0
+    total_execution_time: timedelta = field(default_factory=timedelta)
 
 
 # Mock strategy types

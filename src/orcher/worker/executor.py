@@ -95,11 +95,10 @@ class ExecutionResult(Generic[R]):
         return self.status == ExecutionStatus.FAILED
 
     @property
-    def duration_ms(self) -> int | None:
-        """Execution duration in milliseconds, or None if not both timestamps are set."""
+    def duration(self) -> timedelta | None:
+        """How long the execution took, or None if not both timestamps are set."""
         if self.started_at and self.completed_at:
-            delta = self.completed_at - self.started_at
-            return int(delta.total_seconds() * 1000)
+            return self.completed_at - self.started_at
         return None
 
     @classmethod

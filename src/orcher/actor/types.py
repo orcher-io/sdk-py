@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from enum import Enum
 from typing import Any
 
@@ -69,7 +70,7 @@ class OperationMetadata:
     operation_name: str
     mode: OperationMode
     method: Callable[..., Any] | None = None
-    timeout: float | None = None
+    timeout: timedelta | None = None
 
     def qualified_name(self) -> str:
         return f"{self.actor_name}.{self.operation_name}"

@@ -90,7 +90,7 @@ async def test_actor_send_invokes_the_operation_without_waiting_for_it() -> None
             "key": "user-1",
             "operation": "add",
             "payload": b'{"sku": "a"}',
-            "timeout_ms": None,
+            "timeout": None,
         }
     ]
     release.set()
@@ -126,9 +126,9 @@ def test_the_next_timer_is_the_earliest_pending_one() -> None:
     from orcher.testing.time_controller import TimeController
 
     controller = TimeController(datetime(2026, 1, 1))
-    first = controller.create_timer(10_000, lambda: None)
-    controller.create_timer(30_000, lambda: None)
-    controller.create_timer(20_000, lambda: None)
+    first = controller.create_timer(timedelta(seconds=10), lambda: None)
+    controller.create_timer(timedelta(seconds=30), lambda: None)
+    controller.create_timer(timedelta(seconds=20), lambda: None)
     controller.cancel_timer(first)
 
     assert controller.get_next_timer_time() == datetime(2026, 1, 1, 0, 0, 20)

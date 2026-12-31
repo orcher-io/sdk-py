@@ -4,6 +4,7 @@ limits over which the worker claims no new work."""
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 
 import pytest
 
@@ -74,7 +75,7 @@ async def test_a_host_that_refuses_a_report_does_not_stop_the_reporter() -> None
 def test_no_limit_is_set_by_default() -> None:
     config = _config()
     assert (
-        config.max_loop_delay_ms,
+        config.max_loop_delay,
         config.max_queue_depth,
         config.max_memory_bytes,
         config.max_cpu,
@@ -84,7 +85,7 @@ def test_no_limit_is_set_by_default() -> None:
 @pytest.mark.parametrize(
     "limits",
     [
-        {"max_loop_delay_ms": -1},
+        {"max_loop_delay": timedelta(milliseconds=-1)},
         {"max_queue_depth": -1},
         {"max_memory_bytes": -1},
         {"max_cpu": 0.0},
@@ -106,11 +107,11 @@ def test_the_limits_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatc
     monkeypatch.delenv("ORCHER_MAX_LIVE_RUNS", raising=False)
     config = WorkerConfig.from_env()
     assert (
-        config.max_loop_delay_ms,
+        config.max_loop_delay,
         config.max_queue_depth,
         config.max_memory_bytes,
         config.max_cpu,
-    ) == (250, 40, 1_000_000, 0.75)
+    ) == (timedelta(milliseconds=250), 40, 1_000_000, 0.75)
 
 
 def test_the_builder_sets_the_limits() -> None:
@@ -118,18 +119,20 @@ def test_the_builder_sets_the_limits() -> None:
         WorkerBuilder()
         .server_url("http://localhost:50051")
         .task_queue("q")
-        .pressure_limits(max_loop_delay_ms=200, max_cpu=0.9)
+        .pressure_limits(max_loop_delay=timedelta(milliseconds=200), max_cpu=0.9)
         .build()
         .config
     )
-    assert (config.max_loop_delay_ms, config.max_cpu) == (200, 0.9)
+    assert (config.max_loop_delay, config.max_cpu) == (timedelta(milliseconds=200), 0.9)
     assert config.max_queue_depth is None
 
 
 def test_the_host_is_given_the_limits() -> None:
     from orcher.worker.worker import Worker
 
-    host_config = Worker(_config(max_loop_delay_ms=250, max_cpu=0.5))._host_config()
+    host_config = Worker(
+        _config(max_loop_delay=timedelta(milliseconds=250), max_cpu=0.5)
+    )._host_config()
     assert host_config["max_loop_delay_ms"] == 250
     assert host_config["max_cpu"] == 0.5
     assert host_config["max_queue_depth"] is None
