@@ -7,6 +7,7 @@ functions, providing access to deterministic operations and task execution.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import dataclasses
 import hashlib
 import inspect
@@ -304,6 +305,12 @@ class WorkflowContext:
         self._parked_reason = "waiting"
         # The places of the outcomes the run holds, handed to the code or not.
         self._held_orders: set[int] = set()
+        # The held places in order, and the places of steps' outcomes, kept
+        # as of the size their sets had: both only grow.
+        self._held_sorted: list[int] = []
+        self._held_sorted_seen = -1
+        self._step_orders: set[int] = set()
+        self._step_orders_seen = -1
         self._cancel_delivered = False
 
         # Updates the engine already answered, oldest first, each with when it
@@ -577,7 +584,7 @@ class WorkflowContext:
         self._parked_reason = reason
         at = journal_key or key
         while key not in self._cached_results or not self._handed(self._resolved_order.get(at)):
-            await self._live.park()
+            await self._live.park(self._step_order(key, at))
         await self._at_wait(True, self._resolved_at.get(at), self._resolved_order.get(at))
 
     def _handed(self, order: int | None) -> bool:
@@ -591,9 +598,28 @@ class WorkflowContext:
         branches whose outcomes came first. Says whether it had to wait."""
         waited = False
         while not self._handed(order) and self._live is not None:
-            await self._live.park()
+            await self._live.park(order if self._is_step_order(order) else None)
             waited = True
         return waited
+
+    def _step_order(self, key: str, journal_key: str) -> int | None:
+        """The place in the run's order of the outcome held under ``key``,
+        journaled under ``journal_key``, when it is one step's: what its wait
+        parks on."""
+        if key not in self._cached_results:
+            return None
+        order = self._resolved_order.get(journal_key)
+        return order if self._is_step_order(order) else None
+
+    def _is_step_order(self, order: int | None) -> bool:
+        """Whether the outcome at ``order`` is one step's (a task's, a
+        timer's, a child's), which wakes only the calls waiting for it."""
+        if order is None:
+            return False
+        if self._step_orders_seen != len(self._resolved_order):
+            self._step_orders = set(self._resolved_order.values())
+            self._step_orders_seen = len(self._resolved_order)
+        return order in self._step_orders
 
     async def _turn_for(self, key: str, journal_key: str | None = None) -> None:
         """``_turn`` for the outcome held under ``key``, if the journal holds
@@ -608,10 +634,13 @@ class WorkflowContext:
         further). False once it has been handed them all."""
         if self._released_through is None:
             return False
-        later = [order for order in self._held_orders if order > self._released_through]
-        if not later:
+        if self._held_sorted_seen != len(self._held_orders):
+            self._held_sorted = sorted(self._held_orders)
+            self._held_sorted_seen = len(self._held_orders)
+        at = bisect.bisect_right(self._held_sorted, self._released_through)
+        if at == len(self._held_sorted):
             return False
-        self._released_through = min(later)
+        self._released_through = self._held_sorted[at]
         return True
 
     async def _until_woken(self, reason: str) -> None:
@@ -2015,6 +2044,7 @@ class WorkflowContext:
         ``resolved_order`` and ``event_orders`` the same for where each comes
         in the run's order of outcomes.
         """
+        self._held_sorted_seen = self._step_orders_seen = -1
         for key, at_ms in (times.get("resolved_at") or {}).items():
             if isinstance(at_ms, int):
                 self._resolved_at[key] = at_ms
@@ -2035,6 +2065,7 @@ class WorkflowContext:
         (internal; the worker calls it for a run it holds). Events join those
         not yet received, after them; an outcome already held keeps where and
         when it was first journaled."""
+        self._held_sorted_seen = self._step_orders_seen = -1
         for key, value in results.items():
             held = self._cached_results.get(key)
             if key.startswith(("event_buffer:", "event_positions:")) and isinstance(held, list):
