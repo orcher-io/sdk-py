@@ -31,8 +31,6 @@ from orcher.worker.config import (
 if TYPE_CHECKING:
     from orcher.worker.worker import Worker
 
-# What .api_key() holds until it is called.
-_NOT_GIVEN = object()
 
 
 def _to_millis(value: timedelta | int) -> int:
@@ -106,8 +104,8 @@ class WorkerBuilder:
         self._organization_id: str | None = None
         # Keys are issued out of band, so the environment is the usual way one
         # reaches a process: unless .api_key() is given one, ORCHER_API_KEY is
-        # read when the worker is built. .api_key(None) sends none.
-        self._api_key: str | None | object = _NOT_GIVEN
+        # read when the worker is built.
+        self._api_key: str | None = None
         self._tls_ca_cert_path: str | None = None
         self._tls_client_cert_path: str | None = None
         self._tls_client_key_path: str | None = None
@@ -444,11 +442,11 @@ class WorkerBuilder:
 
         Sent as `authorization: Bearer <key>` on every request the worker
         makes: polling, reporting results, heartbeats, registration and actor
-        calls. Defaults to the `ORCHER_API_KEY` environment variable, also
-        when the key given is blank.
+        calls. Defaults to the `ORCHER_API_KEY` environment variable when the
+        key given is None or blank, as in every Orcher SDK.
 
         Args:
-            key: API key. None sends none.
+            key: API key.
 
         Returns:
             Builder instance for chaining
@@ -803,12 +801,7 @@ class WorkerBuilder:
         if self._organization_id:
             config_kwargs["organization_id"] = self._organization_id
 
-        if self._api_key is _NOT_GIVEN:
-            config_kwargs["api_key"] = _environment.api_key(None)
-        elif isinstance(self._api_key, str):
-            config_kwargs["api_key"] = _environment.api_key(self._api_key)
-        else:
-            config_kwargs["api_key"] = None
+        config_kwargs["api_key"] = _environment.api_key(self._api_key)
 
         config_kwargs["tls_ca_cert_path"] = self._tls_ca_cert_path
         config_kwargs["tls_client_cert_path"] = self._tls_client_cert_path

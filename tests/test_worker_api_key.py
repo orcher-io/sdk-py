@@ -52,7 +52,7 @@ def test_the_builder_takes_a_key() -> None:
     assert builder._api_key == KEY
 
 
-def test_a_blank_key_in_code_is_not_given_and_none_sends_none() -> None:
+def test_a_blank_or_none_key_in_code_is_not_given() -> None:
     with mock.patch.dict(os.environ, {"ORCHER_API_KEY": KEY}, clear=True):
         blank = WorkerBuilder().task_queue("q").api_key(" ").build()
         none = WorkerBuilder().task_queue("q").api_key(None).build()
@@ -60,8 +60,8 @@ def test_a_blank_key_in_code_is_not_given_and_none_sends_none() -> None:
         client_none = ClientConfig(api_key=None)
     assert blank.config.api_key == KEY
     assert client_blank.api_key == KEY
-    assert none.config.api_key is None
-    assert client_none.api_key is None
+    assert none.config.api_key == KEY
+    assert client_none.api_key == KEY
 
 
 def test_the_builder_defaults_the_key_from_the_environment() -> None:

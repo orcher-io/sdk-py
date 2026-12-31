@@ -153,8 +153,9 @@ class WorkerConfig:
             then fails.
         organization_id: Optional organization ID, sent as the `X-Organization-Id` header
         api_key: Optional API key, sent as `authorization: Bearer <key>` on every
-            request the worker makes, for servers that require one. from_env
-            reads it from {prefix}API_KEY. Never shown by repr.
+            request the worker makes, for servers that require one. None or
+            blank reads ORCHER_API_KEY; from_env reads {prefix}API_KEY. Never
+            shown by repr.
         encryption: Optional `orcher.Encryption`. Encrypts every payload the
             worker sends with AES-256-GCM and decrypts every payload it
             receives: workflow and task inputs and results, step results,
@@ -250,7 +251,7 @@ class WorkerConfig:
     # never logs the key.
     # ORCHER_API_KEY unless given, also when the key given is blank; None
     # sends none.
-    api_key: str | None = field(default_factory=lambda: _environment.api_key(None), repr=False)
+    api_key: str | None = field(default=None, repr=False)
 
     # Payload encryption and compression (optional). The Encryption's own
     # repr hides its keys.
@@ -268,8 +269,7 @@ class WorkerConfig:
         # An empty value counts as not given.
         self.server_url = _environment.server_url(self.server_url)
         self.namespace = _environment.namespace(self.namespace)
-        if self.api_key is not None:
-            self.api_key = _environment.api_key(self.api_key)
+        self.api_key = _environment.api_key(self.api_key)
         self._validate()
         for option, default in _IGNORED_DEFAULTS.items():
             if getattr(self, option) != default:
