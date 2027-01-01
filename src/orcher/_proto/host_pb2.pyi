@@ -464,3 +464,67 @@ class ReplayViolation(_message.Message):
     expected: str
     actual: str
     def __init__(self, kind: _Optional[str] = ..., severity: _Optional[str] = ..., event_id: _Optional[int] = ..., step_id: _Optional[str] = ..., description: _Optional[str] = ..., expected: _Optional[str] = ..., actual: _Optional[str] = ...) -> None: ...
+
+class WireMetrics(_message.Message):
+    __slots__ = ["methods", "work", "latency_bucket_bounds_ms"]
+    class MethodsEntry(_message.Message):
+        __slots__ = ["key", "value"]
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: MethodMetrics
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[_Union[MethodMetrics, _Mapping]] = ...) -> None: ...
+    METHODS_FIELD_NUMBER: _ClassVar[int]
+    WORK_FIELD_NUMBER: _ClassVar[int]
+    LATENCY_BUCKET_BOUNDS_MS_FIELD_NUMBER: _ClassVar[int]
+    methods: _containers.MessageMap[str, MethodMetrics]
+    work: WorkMetrics
+    latency_bucket_bounds_ms: _containers.RepeatedScalarFieldContainer[int]
+    def __init__(self, methods: _Optional[_Mapping[str, MethodMetrics]] = ..., work: _Optional[_Union[WorkMetrics, _Mapping]] = ..., latency_bucket_bounds_ms: _Optional[_Iterable[int]] = ...) -> None: ...
+
+class MethodMetrics(_message.Message):
+    __slots__ = ["calls", "status_errors", "transport_errors", "retries", "latency_buckets", "latency_total_us"]
+    class StatusErrorsEntry(_message.Message):
+        __slots__ = ["key", "value"]
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: int
+        value: int
+        def __init__(self, key: _Optional[int] = ..., value: _Optional[int] = ...) -> None: ...
+    CALLS_FIELD_NUMBER: _ClassVar[int]
+    STATUS_ERRORS_FIELD_NUMBER: _ClassVar[int]
+    TRANSPORT_ERRORS_FIELD_NUMBER: _ClassVar[int]
+    RETRIES_FIELD_NUMBER: _ClassVar[int]
+    LATENCY_BUCKETS_FIELD_NUMBER: _ClassVar[int]
+    LATENCY_TOTAL_US_FIELD_NUMBER: _ClassVar[int]
+    calls: int
+    status_errors: _containers.ScalarMap[int, int]
+    transport_errors: int
+    retries: int
+    latency_buckets: _containers.RepeatedScalarFieldContainer[int]
+    latency_total_us: int
+    def __init__(self, calls: _Optional[int] = ..., status_errors: _Optional[_Mapping[int, int]] = ..., transport_errors: _Optional[int] = ..., retries: _Optional[int] = ..., latency_buckets: _Optional[_Iterable[int]] = ..., latency_total_us: _Optional[int] = ...) -> None: ...
+
+class WorkMetrics(_message.Message):
+    __slots__ = ["activations", "activation_journal_entries", "workflow_reports", "workflow_commands", "workflow_failures", "tasks", "task_input_bytes", "task_reports", "task_result_bytes", "task_failures"]
+    ACTIVATIONS_FIELD_NUMBER: _ClassVar[int]
+    ACTIVATION_JOURNAL_ENTRIES_FIELD_NUMBER: _ClassVar[int]
+    WORKFLOW_REPORTS_FIELD_NUMBER: _ClassVar[int]
+    WORKFLOW_COMMANDS_FIELD_NUMBER: _ClassVar[int]
+    WORKFLOW_FAILURES_FIELD_NUMBER: _ClassVar[int]
+    TASKS_FIELD_NUMBER: _ClassVar[int]
+    TASK_INPUT_BYTES_FIELD_NUMBER: _ClassVar[int]
+    TASK_REPORTS_FIELD_NUMBER: _ClassVar[int]
+    TASK_RESULT_BYTES_FIELD_NUMBER: _ClassVar[int]
+    TASK_FAILURES_FIELD_NUMBER: _ClassVar[int]
+    activations: int
+    activation_journal_entries: int
+    workflow_reports: int
+    workflow_commands: int
+    workflow_failures: int
+    tasks: int
+    task_input_bytes: int
+    task_reports: int
+    task_result_bytes: int
+    task_failures: int
+    def __init__(self, activations: _Optional[int] = ..., activation_journal_entries: _Optional[int] = ..., workflow_reports: _Optional[int] = ..., workflow_commands: _Optional[int] = ..., workflow_failures: _Optional[int] = ..., tasks: _Optional[int] = ..., task_input_bytes: _Optional[int] = ..., task_reports: _Optional[int] = ..., task_result_bytes: _Optional[int] = ..., task_failures: _Optional[int] = ...) -> None: ...
