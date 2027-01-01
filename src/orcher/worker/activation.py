@@ -683,7 +683,7 @@ def _kernel_command(command: dict[str, Any]) -> kernel.Command:
                 run_id=fields.get("run_id") or "",
                 name=fields.get("event_name", ""),
                 payload=_payload(fields.get("payload") or {}),
-            )
+            ),
         )
     if kind == "RecordStepResult":
         if fields.get("failure"):
@@ -797,8 +797,11 @@ def _update_answer(response: dict[str, Any]) -> kernel.UpdateAnswer:
     elif "Rejected" in result:
         answer.rejected.CopyFrom(kernel.Failure(message=result["Rejected"].get("message", "")))
     else:
+        failed = result.get("Failed") or {}
         answer.failed.CopyFrom(
-            kernel.Failure(message=(result.get("Failed") or {}).get("message", ""))
+            kernel.Failure(
+                message=failed.get("message", ""), error_type=failed.get("error_type") or ""
+            )
         )
     return answer
 

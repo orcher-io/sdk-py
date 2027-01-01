@@ -136,6 +136,21 @@ other Orcher SDKs:
   give the tracer provider `id_generator=RunIdGenerator()`, from
   `orcher.interceptors.builtin.tracing`.
 
+A refused or failed update and a failed actor operation now raise errors of
+their own, with the handler's own message and error type, as in every Orcher
+SDK. `handle.update()` raised `ClientError` with code `UNKNOWN` and a message
+starting "Internal SDK error: Update rejected:"; it now raises
+`UpdateFailedError` (code `UPDATE_FAILED`), or `UpdateRejectedError` (code
+`UPDATE_REJECTED`), a kind of `UpdateFailedError`, from an engine that tells a
+refusal apart. So `except UpdateFailedError` catches both. An actor operation
+whose handler raised was a `RuntimeError` wrapping the failure; it now raises
+`ActorOperationFailedError` (code `ACTOR_OPERATION_FAILED`). Each carries
+`message`, what the handler said with nothing in front, and `error_type`, the
+class name of the exception it raised (`None` from an engine that does not
+pass it on), plus the workflow and update, or the actor, key and operation.
+Timeouts and cancellations keep their errors. On the worker, an update whose
+handler raised now reports the exception's class name as its type.
+
 ## 0.7.0
 
 `ctx.version` is removed, along with the `version` argument of `@workflow`

@@ -33,6 +33,9 @@ class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ERROR_CODE_DATA_LOSS: _ClassVar[ErrorCode]
     ERROR_CODE_INTERNAL: _ClassVar[ErrorCode]
     ERROR_CODE_UNKNOWN: _ClassVar[ErrorCode]
+    ERROR_CODE_UPDATE_REJECTED: _ClassVar[ErrorCode]
+    ERROR_CODE_UPDATE_FAILED: _ClassVar[ErrorCode]
+    ERROR_CODE_ACTOR_OPERATION_FAILED: _ClassVar[ErrorCode]
 
 class WorkflowStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
@@ -86,6 +89,9 @@ ERROR_CODE_UNIMPLEMENTED: ErrorCode
 ERROR_CODE_DATA_LOSS: ErrorCode
 ERROR_CODE_INTERNAL: ErrorCode
 ERROR_CODE_UNKNOWN: ErrorCode
+ERROR_CODE_UPDATE_REJECTED: ErrorCode
+ERROR_CODE_UPDATE_FAILED: ErrorCode
+ERROR_CODE_ACTOR_OPERATION_FAILED: ErrorCode
 WORKFLOW_STATUS_UNSPECIFIED: WorkflowStatus
 WORKFLOW_STATUS_RUNNING: WorkflowStatus
 WORKFLOW_STATUS_COMPLETED: WorkflowStatus
@@ -189,18 +195,20 @@ class Done(_message.Message):
     def __init__(self) -> None: ...
 
 class ClientError(_message.Message):
-    __slots__ = ["code", "message", "retryable", "run_id", "status"]
+    __slots__ = ["code", "message", "retryable", "run_id", "status", "error_type"]
     CODE_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     RETRYABLE_FIELD_NUMBER: _ClassVar[int]
     RUN_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
+    ERROR_TYPE_FIELD_NUMBER: _ClassVar[int]
     code: ErrorCode
     message: str
     retryable: bool
     run_id: str
     status: WorkflowStatus
-    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., message: _Optional[str] = ..., retryable: bool = ..., run_id: _Optional[str] = ..., status: _Optional[_Union[WorkflowStatus, str]] = ...) -> None: ...
+    error_type: str
+    def __init__(self, code: _Optional[_Union[ErrorCode, str]] = ..., message: _Optional[str] = ..., retryable: bool = ..., run_id: _Optional[str] = ..., status: _Optional[_Union[WorkflowStatus, str]] = ..., error_type: _Optional[str] = ...) -> None: ...
 
 class WorkflowRef(_message.Message):
     __slots__ = ["workflow_id", "run_id"]
@@ -431,14 +439,16 @@ class Query(_message.Message):
     def __init__(self, workflow: _Optional[_Union[WorkflowRef, _Mapping]] = ..., query_name: _Optional[str] = ..., args: _Optional[bytes] = ...) -> None: ...
 
 class Update(_message.Message):
-    __slots__ = ["workflow", "update_name", "args"]
+    __slots__ = ["workflow", "update_name", "args", "update_id"]
     WORKFLOW_FIELD_NUMBER: _ClassVar[int]
     UPDATE_NAME_FIELD_NUMBER: _ClassVar[int]
     ARGS_FIELD_NUMBER: _ClassVar[int]
+    UPDATE_ID_FIELD_NUMBER: _ClassVar[int]
     workflow: WorkflowRef
     update_name: str
     args: bytes
-    def __init__(self, workflow: _Optional[_Union[WorkflowRef, _Mapping]] = ..., update_name: _Optional[str] = ..., args: _Optional[bytes] = ...) -> None: ...
+    update_id: str
+    def __init__(self, workflow: _Optional[_Union[WorkflowRef, _Mapping]] = ..., update_name: _Optional[str] = ..., args: _Optional[bytes] = ..., update_id: _Optional[str] = ...) -> None: ...
 
 class Cancel(_message.Message):
     __slots__ = ["workflow", "cleanup_timeout"]

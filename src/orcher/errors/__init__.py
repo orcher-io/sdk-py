@@ -8,7 +8,12 @@ The hierarchy mirrors the one in the Rust core. It includes:
 """
 
 from orcher.errors.base import ConfigurationError, OrcherError
-from orcher.errors.client import ClientError
+from orcher.errors.client import (
+    ActorOperationFailedError,
+    ClientError,
+    UpdateFailedError,
+    UpdateRejectedError,
+)
 from orcher.errors.codes import ErrorCode, ErrorSeverity, FailureCode
 from orcher.errors.context import (
     ContextualError,
@@ -46,6 +51,9 @@ __all__ = [
     "TaskError",
     "RateLimitedError",
     "ClientError",
+    "UpdateFailedError",
+    "UpdateRejectedError",
+    "ActorOperationFailedError",
     "WorkerError",
     "ConfigurationError",
     # Error context

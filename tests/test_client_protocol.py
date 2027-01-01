@@ -18,7 +18,12 @@ import pytest
 
 from orcher._proto import client_pb2 as pb
 from orcher.client.workflow_handle import WorkflowHandle
-from orcher.errors.client import ClientError
+from orcher.errors.client import (
+    ActorOperationFailedError,
+    ClientError,
+    UpdateFailedError,
+    UpdateRejectedError,
+)
 from orcher.errors.codes import ErrorCode
 from orcher.errors.workflow import WorkflowError
 from orcher.types import RetryPolicy, WorkflowIdReusePolicy, WorkflowStatus
@@ -241,6 +246,37 @@ def test_query_arguments_and_bytes_are_json() -> None:
     assert args["__orcher_args__"][0] == base64.b64encode(b"\x00\x01").decode()
 
 
+def test_a_failed_update_keeps_the_handlers_message_and_type() -> None:
+    connection = FakeConnection(
+        pb.ClientAnswer(
+            error=pb.ClientError(
+                code=pb.ERROR_CODE_UPDATE_FAILED, message="no stock", error_type="OutOfStock"
+            )
+        )
+    )
+    handle = WorkflowHandle(client_on(connection), workflow_id="wf-1")
+    with pytest.raises(UpdateFailedError) as raised:
+        run(handle.update("reserve", 3))
+    err = raised.value
+    assert not isinstance(err, UpdateRejectedError)
+    assert (err.message, err.error_type) == ("no stock", "OutOfStock")
+    assert (err.workflow_id, err.update_name) == ("wf-1", "reserve")
+    assert err.code == ErrorCode.UPDATE_FAILED
+    assert not err.is_retryable
+
+
+def test_a_refused_update_is_a_failed_update_too() -> None:
+    connection = FakeConnection(
+        pb.ClientAnswer(error=pb.ClientError(code=pb.ERROR_CODE_UPDATE_REJECTED, message="closed"))
+    )
+    handle = WorkflowHandle(client_on(connection), workflow_id="wf-1")
+    with pytest.raises(UpdateFailedError) as raised:
+        run(handle.update("reserve", 3))
+    assert isinstance(raised.value, UpdateRejectedError)
+    assert raised.value.code == ErrorCode.UPDATE_REJECTED
+    assert raised.value.error_type is None
+
+
 def test_a_cancellation_carries_its_cleanup_limit() -> None:
     connection = FakeConnection(pb.ClientAnswer(done=pb.Done()))
     handle = WorkflowHandle(client_on(connection), workflow_id="wf-1")
@@ -271,6 +307,28 @@ def test_an_actor_invocation_waits_thirty_seconds_unless_told() -> None:
     )
     assert result == b"7"
     assert connection.calls[0].invoke_actor.operation_timeout.ToTimedelta() == timedelta(seconds=30)
+
+
+def test_a_failed_actor_operation_keeps_the_handlers_message_and_type() -> None:
+    connection = FakeConnection(
+        pb.ClientAnswer(
+            error=pb.ClientError(
+                code=pb.ERROR_CODE_ACTOR_OPERATION_FAILED,
+                message="insufficient funds",
+                error_type="InsufficientFunds",
+            )
+        )
+    )
+    with pytest.raises(ActorOperationFailedError) as raised:
+        run(
+            client_on(connection)._invoke_actor_bytes(
+                actor_name="account", key="acc-1", operation="withdraw", payload=b"50"
+            )
+        )
+    err = raised.value
+    assert (err.message, err.error_type) == ("insufficient funds", "InsufficientFunds")
+    assert (err.actor_name, err.key, err.operation) == ("account", "acc-1", "withdraw")
+    assert err.code == ErrorCode.ACTOR_OPERATION_FAILED
 
 
 def test_a_failed_actor_invocation_raises() -> None:

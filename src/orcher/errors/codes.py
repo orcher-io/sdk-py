@@ -97,6 +97,9 @@ class ErrorCode(Enum, metaclass=_ErrorCodeType):
     UNIMPLEMENTED = 3013
     DATA_LOSS = 3014
     UNKNOWN = 3015
+    UPDATE_REJECTED = 3016
+    UPDATE_FAILED = 3017
+    ACTOR_OPERATION_FAILED = 3018
 
     # Deprecated since 0.6.0: the names above.
     CLIENT_CONNECTION_FAILED = 3001

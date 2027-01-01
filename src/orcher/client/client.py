@@ -15,7 +15,7 @@ from orcher.client import _protocol
 from orcher.client.config import ClientConfig
 from orcher.client.workflow_handle import WorkflowHandle
 from orcher.encryption import native_payload_seal
-from orcher.errors import ClientError, WorkflowError
+from orcher.errors import ActorOperationFailedError, ClientError, WorkflowError
 from orcher.types import (
     Namespace,
     RetryPolicy,
@@ -275,7 +275,10 @@ class Client:
 
         Raises:
             ClientError: If the client is not connected.
-            RuntimeError: If the operation does not succeed.
+            ActorOperationFailedError: If the operation's handler failed,
+                with its own message and error type.
+            RuntimeError: If the operation does not succeed otherwise, for
+                example by timing out.
         """
         self._ensure_connected()
         invoke = pb.InvokeActor(
@@ -289,6 +292,8 @@ class Client:
         )
         try:
             answer = await self._call(pb.ClientCall(invoke_actor=invoke))
+        except ActorOperationFailedError:
+            raise
         except (ClientError, WorkflowError) as e:
             raise RuntimeError(f"Actor operation failed: {e}") from e
         return bytes(answer.value)

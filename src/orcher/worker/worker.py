@@ -141,6 +141,7 @@ def _task_attempt(request: dict[str, Any]) -> int:
         return 1
     return max(attempt, 1)
 
+
 def _workflow_error_type(error: BaseException) -> str:
     """The execution error type the core is told for a failed workflow.
 
@@ -453,9 +454,7 @@ class Worker:
         self._config = config
         self._state = WorkerState.STOPPED
         # The runs the worker holds between activations, if it holds any.
-        self._live_runs: LiveRuns | None = (
-            LiveRuns() if config.max_live_runs > 0 else None
-        )
+        self._live_runs: LiveRuns | None = LiveRuns() if config.max_live_runs > 0 else None
         self._start_time: datetime | None = None
         # Reports the event loop's pressure to the host while it runs.
         self._pressure_reporter: asyncio.Task[None] | None = None
@@ -577,7 +576,8 @@ class Worker:
             try:
                 sig = inspect.signature(cls.__init__)
                 required_params = [
-                    p for p in list(sig.parameters.values())[1:]  # skip self
+                    p
+                    for p in list(sig.parameters.values())[1:]  # skip self
                     if p.default is inspect.Parameter.empty
                     and p.kind
                     not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
@@ -1496,15 +1496,17 @@ class Worker:
                 handler = ctx._query_handlers.get(query_type)
 
             if handler is None:
-                query_responses.append({
-                    "query_id": query_id,
-                    "result": {
-                        "Failed": {
-                            "message": f"No handler registered for query '{query_type}'",
-                            "details": None,
-                        }
-                    },
-                })
+                query_responses.append(
+                    {
+                        "query_id": query_id,
+                        "result": {
+                            "Failed": {
+                                "message": f"No handler registered for query '{query_type}'",
+                                "details": None,
+                            }
+                        },
+                    }
+                )
                 continue
 
             try:
@@ -1515,28 +1517,32 @@ class Worker:
                 result = handler(ctx, *q_args, **q_kwargs)
 
                 result_bytes = json.dumps(result).encode("utf-8") if result is not None else b"null"
-                query_responses.append({
-                    "query_id": query_id,
-                    "result": {
-                        "Success": {
-                            "output": {
-                                "data": list(result_bytes),
-                                "metadata": {},
+                query_responses.append(
+                    {
+                        "query_id": query_id,
+                        "result": {
+                            "Success": {
+                                "output": {
+                                    "data": list(result_bytes),
+                                    "metadata": {},
+                                }
                             }
-                        }
-                    },
-                })
+                        },
+                    }
+                )
             except Exception as e:
                 logger.warning(f"Query handler '{query_type}' failed: {e}")
-                query_responses.append({
-                    "query_id": query_id,
-                    "result": {
-                        "Failed": {
-                            "message": str(e),
-                            "details": None,
-                        }
-                    },
-                })
+                query_responses.append(
+                    {
+                        "query_id": query_id,
+                        "result": {
+                            "Failed": {
+                                "message": str(e),
+                                "details": None,
+                            }
+                        },
+                    }
+                )
 
         return query_responses
 
@@ -1556,42 +1562,51 @@ class Worker:
             update_name = update.update_type
 
             if self._update_handler(ctx, update_name) is None:
-                update_results.append({
-                    "update_id": update_id,
-                    "result": {
-                        "Rejected": {
-                            "message": f"No handler registered for update '{update_name}'",
-                        }
-                    },
-                })
+                update_results.append(
+                    {
+                        "update_id": update_id,
+                        "result": {
+                            "Rejected": {
+                                "message": f"No handler registered for update '{update_name}'",
+                            }
+                        },
+                    }
+                )
                 continue
 
             try:
                 result = await self._run_update_handler(ctx, update_name, update.args)
 
                 result_bytes = json.dumps(result).encode("utf-8") if result is not None else b"null"
-                update_results.append({
-                    "update_id": update_id,
-                    "result": {
-                        "Completed": {
-                            "output": {
-                                "data": list(result_bytes),
-                                "metadata": {},
+                update_results.append(
+                    {
+                        "update_id": update_id,
+                        "result": {
+                            "Completed": {
+                                "output": {
+                                    "data": list(result_bytes),
+                                    "metadata": {},
+                                }
                             }
-                        }
-                    },
-                })
+                        },
+                    }
+                )
             except Exception as e:
                 logger.warning(f"Update handler '{update_name}' failed: {e}")
-                update_results.append({
-                    "update_id": update_id,
-                    "result": {
-                        "Failed": {
-                            "message": str(e),
-                            "details": None,
-                        }
-                    },
-                })
+                # The caller is told the exception's class name as its type,
+                # as a task's failure is reported.
+                update_results.append(
+                    {
+                        "update_id": update_id,
+                        "result": {
+                            "Failed": {
+                                "message": str(e),
+                                "error_type": type(e).__name__,
+                                "details": None,
+                            }
+                        },
+                    }
+                )
 
         return update_results
 

@@ -17,7 +17,12 @@ from typing import Any
 from google.protobuf import duration_pb2, timestamp_pb2
 
 from orcher._proto import client_pb2 as pb
-from orcher.errors.client import ClientError
+from orcher.errors.client import (
+    ActorOperationFailedError,
+    ClientError,
+    UpdateFailedError,
+    UpdateRejectedError,
+)
 from orcher.errors.codes import ErrorCode
 from orcher.errors.workflow import WorkflowError
 from orcher.types import (
@@ -75,13 +80,30 @@ async def call(
     """
     answer = pb.ClientAnswer.FromString(await connection.call(message.SerializeToString()))
     if answer.WhichOneof("answer") == "error":
-        raise _error(answer.error, workflow_id)
+        raise _error(answer.error, workflow_id, message)
     return answer
 
 
-def _error(error: pb.ClientError, workflow_id: str) -> Exception:
+def _error(error: pb.ClientError, workflow_id: str, call: pb.ClientCall | None = None) -> Exception:
     code = error.code
     message = error.message
+    error_type = error.error_type or None
+    # The application's own refusals and failures, named by the call.
+    if code in (pb.ERROR_CODE_UPDATE_FAILED, pb.ERROR_CODE_UPDATE_REJECTED):
+        kind = UpdateRejectedError if code == pb.ERROR_CODE_UPDATE_REJECTED else UpdateFailedError
+        update_name = call.update.update_name if call is not None else ""
+        return kind(
+            message, workflow_id=workflow_id, update_name=update_name, error_type=error_type
+        )
+    if code == pb.ERROR_CODE_ACTOR_OPERATION_FAILED:
+        invoke = call.invoke_actor if call is not None else pb.InvokeActor()
+        return ActorOperationFailedError(
+            message,
+            actor_name=invoke.actor_name,
+            key=invoke.key,
+            operation=invoke.operation,
+            error_type=error_type,
+        )
     if code == pb.ERROR_CODE_WORKFLOW_NOT_FOUND:
         return WorkflowError.not_found(workflow_id)
     if code == pb.ERROR_CODE_WORKFLOW_ALREADY_EXISTS:
