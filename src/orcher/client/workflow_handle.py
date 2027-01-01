@@ -208,7 +208,7 @@ class WorkflowHandle(Generic[T]):
         answer = await self._call(pb.ClientCall(query=query))
         return _protocol.decode_json(answer.value)
 
-    async def update(self, update_name: str, *args: Any) -> Any:
+    async def update(self, update_name: str, *args: Any, update_id: str | None = None) -> Any:
         """Send an update to the workflow.
 
         The update handler can read and change workflow state, and the caller
@@ -218,6 +218,15 @@ class WorkflowHandle(Generic[T]):
         Args:
             update_name: Name of the update handler to invoke.
             *args: Arguments to pass to the update handler.
+            update_id: The id the update is known by, such as the id of the
+                request that asked for it. ``None`` lets the SDK choose one
+                for the call; every attempt of the call is sent under it
+                either way. A call under the id of an update that is still
+                waiting for its answer on the engine joins that update, so
+                the handler runs once and both calls get its answer. Once the
+                update is answered, or its caller has gone, asking again under
+                the id can run the handler again. On engines before 0.8.0,
+                only calls that reach the same engine join.
 
         Returns:
             The update result.
@@ -226,10 +235,13 @@ class WorkflowHandle(Generic[T]):
             WorkflowError: If the workflow is not found or update fails.
             ClientError: If there's a communication error.
         """
+        if update_id is not None and not update_id:
+            raise ValueError("update_id is empty: pass None to let the SDK choose one")
         update = pb.Update(
             workflow=self._ref(),
             update_name=update_name,
             args=_protocol.encode_json(pack_arguments(args)),
+            update_id=update_id or "",
         )
         answer = await self._call(pb.ClientCall(update=update))
         return _protocol.decode_json(answer.value)

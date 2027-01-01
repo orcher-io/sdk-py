@@ -431,14 +431,16 @@ class Query(_message.Message):
     def __init__(self, workflow: _Optional[_Union[WorkflowRef, _Mapping]] = ..., query_name: _Optional[str] = ..., args: _Optional[bytes] = ...) -> None: ...
 
 class Update(_message.Message):
-    __slots__ = ["workflow", "update_name", "args"]
+    __slots__ = ["workflow", "update_name", "args", "update_id"]
     WORKFLOW_FIELD_NUMBER: _ClassVar[int]
     UPDATE_NAME_FIELD_NUMBER: _ClassVar[int]
     ARGS_FIELD_NUMBER: _ClassVar[int]
+    UPDATE_ID_FIELD_NUMBER: _ClassVar[int]
     workflow: WorkflowRef
     update_name: str
     args: bytes
-    def __init__(self, workflow: _Optional[_Union[WorkflowRef, _Mapping]] = ..., update_name: _Optional[str] = ..., args: _Optional[bytes] = ...) -> None: ...
+    update_id: str
+    def __init__(self, workflow: _Optional[_Union[WorkflowRef, _Mapping]] = ..., update_name: _Optional[str] = ..., args: _Optional[bytes] = ..., update_id: _Optional[str] = ...) -> None: ...
 
 class Cancel(_message.Message):
     __slots__ = ["workflow", "cleanup_timeout"]
