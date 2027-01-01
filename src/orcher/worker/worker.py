@@ -1021,7 +1021,7 @@ class Worker:
             raise
         except Exception as e:
             # The host hands an unanswered activation back to the engine.
-            logger.exception(f"Workflow activation not answered: {e}")
+            logger.exception(f"Workflow activation not answered: {log_text(e)}")
             self._stats.errors += 1
         finally:
             self._stats.workflows_in_progress -= 1
@@ -1094,7 +1094,7 @@ class Worker:
                     )
                 )
             except Exception as fail_error:
-                logger.error(f"Failed to report task failure: {fail_error}")
+                logger.error(f"Failed to report task failure: {log_text(fail_error)}")
 
         finally:
             self._stats.tasks_in_progress -= 1
@@ -1151,7 +1151,7 @@ class Worker:
             if held is not None:
                 held.evict()
             if refusal.kind != "run_not_held":
-                logger.error(f"Cannot run the workflow activation: {refusal}")
+                logger.error(f"Cannot run the workflow activation: {log_text(refusal)}")
             return protocol_error(activation_id, str(refusal), refusal.kind)
         if host is not None:
             loaded.context._on_step_finished = lambda ctx: _hand_over_calls(
@@ -1793,7 +1793,7 @@ class Worker:
                     _actor_failure(operation_id, execution_id, str(e), type(e).__name__)
                 )
             except Exception as fail_error:
-                logger.error(f"Failed to report actor failure: {fail_error}")
+                logger.error(f"Failed to report actor failure: {log_text(fail_error)}")
 
     async def _execute_actor_operation(self, request: dict[str, Any]) -> Any:
         """Execute an actor operation.
