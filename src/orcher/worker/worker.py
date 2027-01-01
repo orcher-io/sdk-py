@@ -1342,8 +1342,8 @@ class Worker:
                 # of completing over it.
                 logger.warning(
                     f"Workflow {log_text(workflow_id)} returned while a step it started is still "
-                    f"waiting ({ctx._wait_requested}). The run waits for the step and the "
-                    "returned value is ignored. Catch `Exception`, not everything, around "
+                    f"waiting ({log_text(ctx._wait_requested)}). The run waits for the step and "
+                    "the returned value is ignored. Catch `Exception`, not everything, around "
                     "a step, and await every step the workflow starts."
                 )
                 raise WorkflowSuspendedError(ctx._wait_requested)
@@ -1410,8 +1410,8 @@ class Worker:
                 # raised again once the step is done.
                 logger.warning(
                     f"Workflow {log_text(workflow_id)} raised {type(e).__name__} while a step it "
-                    f"started is still waiting ({ctx._wait_requested}). The step's work is "
-                    "already scheduled, so the run waits for it and the error is not reported."
+                    f"started is still waiting ({log_text(ctx._wait_requested)}). The step's work "
+                    "is already scheduled, so the run waits for it and the error is not reported."
                 )
                 await ctx._closures_settled()
                 commands = ctx._take_commands()

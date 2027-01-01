@@ -352,7 +352,7 @@ class HeldRun:
                 workflow_id = log_text(self.ctx.info.workflow_id)
                 logger.warning(
                     f"Workflow {workflow_id} returned while a step it started "
-                    f"is still waiting ({reason}). The run waits for the step and the "
+                    f"is still waiting ({log_text(reason)}). The run waits for the step and the "
                     "returned value is ignored. Catch `Exception`, not everything, around "
                     "a step, and await every step the workflow starts."
                 )
