@@ -96,9 +96,9 @@ def test_the_client_reads_the_api_key_from_the_environment() -> None:
     # Parity with the worker builder and WorkerConfig.from_env.
     with mock.patch.dict(os.environ, {"ORCHER_API_KEY": "orch_env"}, clear=True):
         assert ClientConfig(server_url="http://localhost:50051").api_key == "orch_env"
-        # An explicit value, including None, beats the environment.
+        # A key in code beats the environment; None is not a key.
         assert ClientConfig(server_url="http://localhost:50051", api_key="x").api_key == "x"
-        assert ClientConfig(server_url="http://localhost:50051", api_key=None).api_key is None
+        assert ClientConfig(server_url="http://localhost:50051", api_key=None).api_key == "orch_env"
     with mock.patch.dict(os.environ, {"ORCHER_API_KEY": " "}, clear=True):
         assert ClientConfig(server_url="http://localhost:50051").api_key is None
     with mock.patch.dict(os.environ, {}, clear=True):

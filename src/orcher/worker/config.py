@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Literal, TypeVar, get_args
 
+from orcher import _environment
 from orcher._duration import duration, optional_duration
 from orcher.encryption import Compression, Encryption, check_compression, check_encryption
 
@@ -159,8 +160,11 @@ class WorkerConfig:
             then fails.
         organization_id: Optional organization ID, sent as the `X-Organization-Id` header
         api_key: Optional API key, sent as `authorization: Bearer <key>` on every
-            request the worker makes, for servers that require one. from_env
-            reads it from {prefix}API_KEY. Never shown by repr.
+            request the worker makes, for servers that require one. None or
+            blank reads ORCHER_API_KEY; from_env reads {prefix}API_KEY only.
+            Never shown by repr.
+        no_api_key: True sends no key, also when ORCHER_API_KEY is set. Not
+            allowed together with api_key.
         encryption: Optional `orcher.Encryption`. Encrypts every payload the
             worker sends with AES-256-GCM and decrypts every payload it
             receives: workflow and task inputs and results, step results,
@@ -201,12 +205,14 @@ class WorkerConfig:
         ... )
     """
 
-    # Required fields
-    server_url: str
-    task_queue: str
+    # The engine's address: ORCHER_SERVER_URL, else http://localhost:50051,
+    # when empty. The task queue is required.
+    server_url: str = ""
+    task_queue: str = ""
 
     # Optional fields with defaults
-    namespace: str = "default"
+    # ORCHER_NAMESPACE, else "default", when empty.
+    namespace: str = ""
     max_concurrent_workflow_executions: int = 100
     max_concurrent_task_executions: int = 100
     identity: str = field(default_factory=_generate_identity)
@@ -217,8 +223,9 @@ class WorkerConfig:
     workflow_poller_count: int = 4
     task_poller_count: int = 4
 
-    # Runs kept suspended between activations; 0 keeps none.
-    max_live_runs: int = 0
+    # Runs kept suspended between activations; 0 keeps none. Defaults to
+    # ORCHER_MAX_LIVE_RUNS, which must then be a whole number of at least 0.
+    max_live_runs: int = field(default_factory=_environment.max_live_runs)
 
     # Pressure: over any of these the worker claims no new work. None: no limit.
     max_loop_delay: timedelta | None = None
@@ -251,7 +258,11 @@ class WorkerConfig:
 
     # Authentication (optional). Kept out of repr so that logging a config
     # never logs the key.
+    # ORCHER_API_KEY unless given, also when the key given is None or
+    # blank; no_api_key sends none.
     api_key: str | None = field(default=None, repr=False)
+    # True sends no key, also when ORCHER_API_KEY is set.
+    no_api_key: bool = False
 
     # Payload encryption and compression (optional). The Encryption's own
     # repr hides its keys.
@@ -266,6 +277,10 @@ class WorkerConfig:
 
     def __post_init__(self) -> None:
         """Validate configuration after initialization."""
+        # An empty value counts as not given.
+        self.server_url = _environment.server_url(self.server_url)
+        self.namespace = _environment.namespace(self.namespace)
+        self.api_key = _environment.api_key(self.api_key, self.no_api_key)
         self._validate()
         for option, default in _IGNORED_DEFAULTS.items():
             if getattr(self, option) != default:
@@ -371,10 +386,14 @@ class WorkerConfig:
         if not task_queue:
             raise ValueError(f"{prefix}TASK_QUEUE environment variable is required")
 
+        api_key = _undeclared_if_blank(os.environ.get(f"{prefix}API_KEY"))
         return cls(
             server_url=server_url,
             task_queue=task_queue,
-            namespace=os.environ.get(f"{prefix}NAMESPACE", "default"),
+            # Only {prefix} variables: a blank namespace or key here never
+            # falls back to ORCHER_NAMESPACE or ORCHER_API_KEY, which may be
+            # another engine's.
+            namespace=_undeclared_if_blank(os.environ.get(f"{prefix}NAMESPACE")) or "default",
             max_concurrent_workflow_executions=int(
                 os.environ.get(f"{prefix}MAX_CONCURRENT_WORKFLOWS", "100")
             ),
@@ -402,7 +421,8 @@ class WorkerConfig:
             max_sessions=int(os.environ.get(f"{prefix}MAX_SESSIONS", "10")),
             # Blank is "no key": an exported-but-empty variable must not send
             # an empty bearer token.
-            api_key=_undeclared_if_blank(os.environ.get(f"{prefix}API_KEY")),
+            api_key=api_key,
+            no_api_key=api_key is None,
             tls_ca_cert_path=_undeclared_if_blank(os.environ.get(f"{prefix}TLS_CA_CERT_PATH")),
             tls_client_cert_path=_undeclared_if_blank(
                 os.environ.get(f"{prefix}TLS_CLIENT_CERT_PATH")
