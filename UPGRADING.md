@@ -17,7 +17,7 @@ To find what your code still uses, run its tests with
 
 ## Unreleased
 
-With engine ENGINE_VERSION and later, a workflow id starts only once. This
+With engine 0.9.0 and later, a workflow id starts only once. This
 comes with the engine, not with this SDK: a start that sets no
 `id_reuse_policy` and uses an id an earlier run carried is refused with a
 `WorkflowError` whose code is `WORKFLOW_ALREADY_EXISTS`, naming the earlier run,
@@ -32,7 +32,7 @@ engine. Starts without a workflow id, schedules and child workflows are not
 affected.
 
 A workflow id used again in `TestWorkflowEnvironment` now follows the start's
-reuse policy, as engine ENGINE_VERSION and later do. A start with no
+reuse policy, as engine 0.9.0 and later do. A start with no
 `id_reuse_policy` in `TestWorkflowOptions` uses an id only once: starting it
 again raises `WorkflowError` with `WORKFLOW_ALREADY_EXISTS`, however the first
 run ended. Before, the environment started it again and replaced its trace, so

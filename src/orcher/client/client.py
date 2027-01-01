@@ -439,7 +439,7 @@ class Client:
             cron_schedule: Optional cron expression for periodic execution
                 (e.g., "0 9 * * *" for daily at 9am).
             id_reuse_policy: What to do when ``workflow_id`` is already in use.
-                ``None`` leaves it to the server. Engine ENGINE_VERSION and
+                ``None`` leaves it to the server. Engine 0.9.0 and
                 later then start the id only once, as under
                 ``REJECT_DUPLICATE``; older engines allow a new run once the
                 previous one has closed.
