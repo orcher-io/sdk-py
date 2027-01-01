@@ -17,6 +17,19 @@ To find what your code still uses, run its tests with
 
 ## Unreleased
 
+A workflow id used again in `TestWorkflowEnvironment` now follows the start's
+reuse policy, as engine ENGINE_VERSION and later do. A start with no
+`id_reuse_policy` in `TestWorkflowOptions` uses an id only once: starting it
+again raises `WorkflowError` with `WORKFLOW_ALREADY_EXISTS`, however the first
+run ended. Before, the environment started it again and replaced its trace, so
+a test could pass for a program the engine refuses. To run an id again, say so
+as you would to the engine:
+`TestWorkflowOptions(workflow_id="order-1", id_reuse_policy=WorkflowIdReusePolicy.ALLOW_DUPLICATE)`.
+`ALLOW_DUPLICATE_FAILED_ONLY` starts it again only if the run did not complete.
+A running id is refused under every policy, `TERMINATE_IF_RUNNING` included,
+because the environment cannot end a running workflow. Starts without a
+`workflow_id` get a new id each time and are not affected.
+
 A client or worker given no server URL, namespace or API key reads
 `ORCHER_SERVER_URL`, `ORCHER_NAMESPACE` and `ORCHER_API_KEY`, before falling
 back to `http://localhost:50051`, `"default"` and no key, as every Orcher SDK

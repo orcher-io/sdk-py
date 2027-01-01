@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
+from orcher.types import WorkflowIdReusePolicy
+
 
 class ExecutionStatus(Enum):
     """Workflow execution status."""
@@ -159,6 +161,13 @@ class WorkflowExecutionOptions:
     timeout: timedelta | None = None
     initial_state: dict[str, Any] | None = None
     trace: bool = True
+    id_reuse_policy: WorkflowIdReusePolicy | None = None
+    """Whether this start may use a ``workflow_id`` that an earlier execution
+    in this environment already used, as the engine decides it. Without one
+    the id starts only once: a second start raises ``WorkflowError``
+    (``WORKFLOW_ALREADY_EXISTS``), however the first ended. An open execution
+    refuses every start; ``TERMINATE_IF_RUNNING`` on an open execution is
+    refused too, since the environment cannot end it."""
 
 
 # Alias of WorkflowExecutionOptions.
