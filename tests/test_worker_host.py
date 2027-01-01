@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -141,7 +142,7 @@ async def test_the_host_is_started_with_the_workers_configuration() -> None:
         workflow_poller_count=6,
         task_poller_count=7,
         actor_poller_count=8,
-        shutdown_grace_time_ms=2_500,
+        shutdown_grace_time=timedelta(milliseconds=2_500),
         version_id="v7",
     )
     host = FakeHost()
@@ -283,19 +284,13 @@ def test_a_task_crosses_with_its_limits_and_input() -> None:
     assert _task_request(task_message({"input": list(b"{nope")}))["input"] == {}
 
 
-async def test_shutdown_with_a_timeout_says_the_timeout_is_ignored() -> None:
-    worker = make_worker()
-    with pytest.warns(DeprecationWarning, match="timeout_ms"):
-        await worker.shutdown(timeout_ms=5)
-
-
 async def test_with_a_loop_limit_the_worker_reports_its_loop_to_the_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from orcher.worker import pressure
 
     monkeypatch.setattr(pressure, "REPORT_EVERY", 0.01)
-    worker = make_worker(max_loop_delay_ms=500)
+    worker = make_worker(max_loop_delay=timedelta(milliseconds=500))
     host = FakeHost()
     running, _ = await started(worker, host)
     while not host.pressure:

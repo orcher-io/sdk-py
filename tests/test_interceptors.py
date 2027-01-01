@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
@@ -99,7 +100,7 @@ class TestExecutionInfo:
         assert info.input_data == {"x": 1}
         assert info.output_data is None
         assert info.error is None
-        assert info.duration_ms is None
+        assert info.duration is None
         assert info.success is True
 
     def test_execution_info_with_output(self) -> None:
@@ -107,12 +108,12 @@ class TestExecutionInfo:
         info = ExecutionInfo(
             input_data={"x": 1},
             output_data={"result": 2},
-            duration_ms=100.5,
+            duration=timedelta(milliseconds=100.5),
             success=True,
         )
         assert info.input_data == {"x": 1}
         assert info.output_data == {"result": 2}
-        assert info.duration_ms == 100.5
+        assert info.duration == timedelta(milliseconds=100.5)
         assert info.success is True
 
     def test_execution_info_with_error(self) -> None:

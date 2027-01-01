@@ -7,7 +7,7 @@ Function-based workflows and tasks::
         result = await ctx.execute_task(my_task, value=input["value"])
         return {"result": result}
 
-    @task(name="my-task", timeout=30.0)
+    @task(name="my-task", timeout=timedelta(seconds=30))
     async def my_task(ctx: TaskContext, value: str) -> str:
         return f"Processed: {value}"
 

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from enum import Enum, auto
 from typing import Any, Generic, TypeVar
 
+from orcher._duration import duration
 from orcher._internal.logging import get_logger
 from orcher.decorators.registry import GlobalRegistry
 from orcher.task.context import TaskContext
@@ -53,11 +54,14 @@ class ExecutorConfig:
 
     Attributes:
         max_concurrent: Maximum concurrent executions.
-        default_timeout_seconds: Default execution timeout.
+        default_timeout: Default execution timeout.
     """
 
     max_concurrent: int = 100
-    default_timeout_seconds: float = 300.0
+    default_timeout: timedelta = timedelta(minutes=5)
+
+    def __post_init__(self) -> None:
+        duration("default_timeout", self.default_timeout)
 
 
 @dataclass
@@ -95,11 +99,10 @@ class ExecutionResult(Generic[R]):
         return self.status == ExecutionStatus.FAILED
 
     @property
-    def duration_ms(self) -> int | None:
-        """Execution duration in milliseconds, or None if not both timestamps are set."""
+    def duration(self) -> timedelta | None:
+        """How long the execution took, or None if not both timestamps are set."""
         if self.started_at and self.completed_at:
-            delta = self.completed_at - self.started_at
-            return int(delta.total_seconds() * 1000)
+            return self.completed_at - self.started_at
         return None
 
     @classmethod
@@ -354,20 +357,12 @@ class TaskExecutor(Executor[TaskTask, Any]):
             started_at=task.started_time or datetime.now(),
             # Expose the timeouts to the handler so a task can see the limits
             # it runs under.
-            heartbeat_timeout=(
-                timedelta(seconds=task.heartbeat_timeout_seconds)
-                if task.heartbeat_timeout_seconds is not None
-                else None
-            ),
-            start_to_close_timeout=(
-                timedelta(seconds=task.start_to_close_timeout_seconds)
-                if task.start_to_close_timeout_seconds is not None
-                else None
-            ),
+            heartbeat_timeout=task.heartbeat_timeout,
+            start_to_close_timeout=task.start_to_close_timeout,
         )
         context = TaskContext(
             info,
-            heartbeat_enabled=task.heartbeat_timeout_seconds is not None,
+            heartbeat_enabled=task.heartbeat_timeout is not None,
         )
 
         try:

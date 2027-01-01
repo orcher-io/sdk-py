@@ -7,7 +7,7 @@ for identifying and tracking task executions.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
@@ -146,7 +146,7 @@ class TaskExecutionResult:
         attempt: The attempt number that produced this result.
         start_time: When the attempt started.
         end_time: When the attempt ended.
-        duration_ms: Duration of the attempt in milliseconds.
+        duration: How long the attempt took.
     """
 
     execution: TaskExecution
@@ -156,7 +156,7 @@ class TaskExecutionResult:
     attempt: int = 1
     start_time: datetime | None = None
     end_time: datetime | None = None
-    duration_ms: int | None = None
+    duration: timedelta | None = None
 
     @property
     def is_success(self) -> bool:

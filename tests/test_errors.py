@@ -1,6 +1,6 @@
 """Tests for the error handling module."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -499,10 +499,11 @@ class TestTimeoutFailure:
             task_id="task-123",
             task_type="slow_task",
             timeout_type="start_to_close",
-            timeout_duration_ms=30000,
+            timeout_duration=timedelta(seconds=30),
         )
         assert failure.failure_type == FailureType.TIMEOUT
         assert failure.timeout_type == "start_to_close"
+        assert failure.timeout_duration == timedelta(seconds=30)
         assert failure.retryable is True
 
     def test_workflow_timeout(self) -> None:
@@ -511,7 +512,7 @@ class TestTimeoutFailure:
             workflow_id="wf-123",
             workflow_type="LongWorkflow",
             timeout_type="execution",
-            timeout_duration_ms=3600000,
+            timeout_duration=timedelta(hours=1),
         )
         assert failure.failure_type == FailureType.TIMEOUT
         assert failure.retryable is False

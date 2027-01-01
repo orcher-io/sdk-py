@@ -36,9 +36,9 @@ async def test_the_task_executor_reports_the_start_to_close_timeout() -> None:
         task_type="defects-capture-limits",
         task_queue="q",
         input={},
-        heartbeat_timeout_seconds=3.0,
-        schedule_to_close_timeout_seconds=600.0,
-        start_to_close_timeout_seconds=60.0,
+        heartbeat_timeout=timedelta(seconds=3),
+        schedule_to_close_timeout=timedelta(minutes=10),
+        start_to_close_timeout=timedelta(minutes=1),
     )
     result = await executor._execute_internal(polled)
     assert result.result == [60.0, 3.0]
@@ -90,7 +90,7 @@ async def test_actor_send_invokes_the_operation_without_waiting_for_it() -> None
             "key": "user-1",
             "operation": "add",
             "payload": b'{"sku": "a"}',
-            "timeout_ms": None,
+            "timeout": None,
         }
     ]
     release.set()
@@ -126,9 +126,9 @@ def test_the_next_timer_is_the_earliest_pending_one() -> None:
     from orcher.testing.time_controller import TimeController
 
     controller = TimeController(datetime(2026, 1, 1))
-    first = controller.create_timer(10_000, lambda: None)
-    controller.create_timer(30_000, lambda: None)
-    controller.create_timer(20_000, lambda: None)
+    first = controller.create_timer(timedelta(seconds=10), lambda: None)
+    controller.create_timer(timedelta(seconds=30), lambda: None)
+    controller.create_timer(timedelta(seconds=20), lambda: None)
     controller.cancel_timer(first)
 
     assert controller.get_next_timer_time() == datetime(2026, 1, 1, 0, 0, 20)

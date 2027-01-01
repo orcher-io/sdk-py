@@ -1,7 +1,7 @@
 """How loaded the worker's event loop is, reported to sdk-core.
 
 sdk-core stops claiming new work while the worker is under pressure
-(``WorkerConfig.max_loop_delay_ms``, ``max_queue_depth``, ``max_memory_bytes``,
+(``WorkerConfig.max_loop_delay``, ``max_queue_depth``, ``max_memory_bytes``,
 ``max_cpu``). It samples the process's CPU and memory itself; the event loop's
 own signal comes from here. Every second the reporter sleeps on the loop and
 measures how much later than asked it woke up (the loop delay), and counts the

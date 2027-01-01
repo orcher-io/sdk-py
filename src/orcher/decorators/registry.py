@@ -12,6 +12,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
@@ -96,8 +97,8 @@ class TaskMetadata:
         handler: The task function or method.
         handler_type: Whether this is a function or class method.
         retry_policy: Optional retry policy configuration.
-        timeout: Optional timeout in seconds.
-        heartbeat_timeout: Optional heartbeat timeout in seconds.
+        timeout: Optional timeout, a ``timedelta``.
+        heartbeat_timeout: Optional heartbeat timeout, a ``timedelta``.
         priority: Optional dispatch priority; higher starts first.
         return_type: Optional return type hint for result deserialization.
         handler_class: The owning class, for class-based tasks.
@@ -108,8 +109,8 @@ class TaskMetadata:
     handler: Callable[..., Any]
     handler_type: HandlerType = HandlerType.FUNCTION
     retry_policy: RetryPolicy | None = None
-    timeout: float | None = None
-    heartbeat_timeout: float | None = None
+    timeout: timedelta | None = None
+    heartbeat_timeout: timedelta | None = None
     priority: int | None = None
 
     # Lets a recorded result (a plain dict on replay) be restored to its dataclass.
@@ -150,7 +151,7 @@ class UpdateMetadata:
         handler: The update handler function.
         handler_type: Whether this is a function or class method.
         description: Optional description.
-        timeout: Optional timeout in seconds.
+        timeout: Optional timeout, a ``timedelta``.
         return_type: Optional return type hint for result deserialization.
     """
 
@@ -158,7 +159,7 @@ class UpdateMetadata:
     handler: Callable[..., Any]
     handler_type: HandlerType = HandlerType.FUNCTION
     description: str = ""
-    timeout: float | None = None
+    timeout: timedelta | None = None
     return_type: type[Any] | None = None
 
     @property
@@ -183,8 +184,8 @@ class QueryMetadata:
         handler: The query handler function.
         handler_type: Whether this is a function or class method.
         description: Optional description.
-        timeout: Optional timeout in seconds.
-        cache_ttl: Optional cache TTL in seconds.
+        timeout: Optional timeout, a ``timedelta``.
+        cache_ttl: Optional time to cache results, a ``timedelta``.
         return_type: Optional return type hint for result deserialization.
     """
 
@@ -192,8 +193,8 @@ class QueryMetadata:
     handler: Callable[..., Any]
     handler_type: HandlerType = HandlerType.FUNCTION
     description: str = ""
-    timeout: float | None = None
-    cache_ttl: float | None = None
+    timeout: timedelta | None = None
+    cache_ttl: timedelta | None = None
     return_type: type[Any] | None = None
 
     @property

@@ -10,7 +10,7 @@ Tests cover:
 
 import asyncio
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest import mock
 from unittest.mock import patch
 
@@ -206,12 +206,12 @@ class TestWorkerBuilder:
                 .max_concurrent_workflows(50)
                 .max_concurrent_tasks(200)
                 .identity("my-worker")
-                .workflow_poll_interval(200)
-                .task_poll_interval(150)
+                .workflow_poll_interval(timedelta(milliseconds=200))
+                .task_poll_interval(timedelta(milliseconds=150))
                 .workflow_poller_count(8)
                 .task_poller_count(16)
-                .shutdown_grace_time(60000)
-                .force_shutdown_timeout(120000)
+                .shutdown_grace_time(timedelta(minutes=1))
+                .force_shutdown_timeout(timedelta(minutes=2))
                 .version_id("v1.0.0")
                 .binary_checksum("abc123")
                 .build()
@@ -224,12 +224,12 @@ class TestWorkerBuilder:
         assert config.max_concurrent_workflow_executions == 50
         assert config.max_concurrent_task_executions == 200
         assert config.identity == "my-worker"
-        assert config.workflow_poll_interval_ms == 200
-        assert config.task_poll_interval_ms == 150
+        assert config.workflow_poll_interval == timedelta(milliseconds=200)
+        assert config.task_poll_interval == timedelta(milliseconds=150)
         assert config.workflow_poller_count == 8
         assert config.task_poller_count == 16
-        assert config.shutdown_grace_time_ms == 60000
-        assert config.force_shutdown_timeout_ms == 120000
+        assert config.shutdown_grace_time == timedelta(minutes=1)
+        assert config.force_shutdown_timeout == timedelta(minutes=2)
         assert config.version_id == "v1.0.0"
         assert config.binary_checksum == "abc123"
 
@@ -620,7 +620,7 @@ class TestWorkerLifecycle:
         stats = service.get_stats()
         assert stats.started_at is not None
         assert isinstance(stats.started_at, datetime)
-        assert stats.uptime_seconds >= 0
+        assert stats.uptime >= timedelta()
 
         await service.shutdown()
         await asyncio.wait_for(run_task, timeout=2.0)

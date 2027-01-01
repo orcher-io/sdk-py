@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Generic, TypeVar
 
+from orcher._duration import duration
 from orcher.testing.types import (
     ErrorMockStrategy,
     FixedMockStrategy,
@@ -115,12 +116,12 @@ class MockTaskRegistry:
         try:
             result = await self._execute_strategy(mock.strategy, input_data)
             call.output = result
-            call.duration_ms = (datetime.now() - start_time).total_seconds() * 1000
+            call.duration = datetime.now() - start_time
             mock.calls.append(call)
             return result
         except Exception as e:
             call.error = e
-            call.duration_ms = (datetime.now() - start_time).total_seconds() * 1000
+            call.duration = datetime.now() - start_time
             mock.calls.append(call)
             raise
 
@@ -475,7 +476,7 @@ class MockTaskBuilder(Generic[TInput, TOutput]):
             values.append(subsequent_value)
         self.returns_sequence(values)
 
-    async def resolves_after(self, value: TOutput, delay_ms: int) -> None:
+    async def resolves_after(self, value: TOutput, delay: timedelta) -> None:
         """
         Return a value after a delay.
 
@@ -483,14 +484,17 @@ class MockTaskBuilder(Generic[TInput, TOutput]):
 
         Args:
             value: Value to return
-            delay_ms: Delay in milliseconds
+            delay: How long to wait first, a ``timedelta``
 
         Example:
-            >>> await env.mock_task("slow_api").resolves_after({"data": "result"}, 5000)
+            >>> await env.mock_task("slow_api").resolves_after(
+            ...     {"data": "result"}, timedelta(seconds=5)
+            ... )
         """
+        seconds = duration("delay", delay).total_seconds()
 
         async def delayed_fn(_: Any) -> TOutput:
-            await asyncio.sleep(delay_ms / 1000.0)
+            await asyncio.sleep(seconds)
             return value
 
         self.with_fn(delayed_fn)  # type: ignore
@@ -498,20 +502,21 @@ class MockTaskBuilder(Generic[TInput, TOutput]):
     async def rejects_after(
         self,
         error: Exception | str,
-        delay_ms: int,
+        delay: timedelta,
     ) -> None:
         """
         Throw an error after a delay.
 
         Args:
             error: Error to throw
-            delay_ms: Delay in milliseconds
+            delay: How long to wait first, a ``timedelta``
         """
+        seconds = duration("delay", delay).total_seconds()
         if isinstance(error, str):
             error = RuntimeError(error)
 
         async def delayed_fn(_: Any) -> TOutput:
-            await asyncio.sleep(delay_ms / 1000.0)
+            await asyncio.sleep(seconds)
             raise error
 
         self.with_fn(delayed_fn)  # type: ignore

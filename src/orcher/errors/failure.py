@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import traceback
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Self, TypeVar
+
+from orcher._duration import duration
 
 __all__ = [
     "FailureType",
@@ -307,11 +309,11 @@ class TimeoutFailure(Failure):
 
     Attributes:
         timeout_type: Type of timeout (e.g., "start_to_close", "schedule_to_start").
-        timeout_duration_ms: The timeout duration that was exceeded.
+        timeout_duration: The timeout that was exceeded, a ``timedelta``.
     """
 
     timeout_type: str = ""
-    timeout_duration_ms: int = 0
+    timeout_duration: timedelta = field(default_factory=timedelta)
 
     def __post_init__(self) -> None:
         self.failure_type = FailureType.TIMEOUT
@@ -323,14 +325,14 @@ class TimeoutFailure(Failure):
         task_id: str,
         task_type: str,
         timeout_type: str,
-        timeout_duration_ms: int,
+        timeout_duration: timedelta,
     ) -> TimeoutFailure:
         """Create a timeout failure for a task."""
         return cls(
             message=f"Task {task_type} timed out ({timeout_type})",
             source=f"task:{task_type}",
             timeout_type=timeout_type,
-            timeout_duration_ms=timeout_duration_ms,
+            timeout_duration=duration("timeout_duration", timeout_duration),
         ).with_details(task_id=task_id, task_type=task_type)
 
     @classmethod
@@ -339,14 +341,14 @@ class TimeoutFailure(Failure):
         workflow_id: str,
         workflow_type: str,
         timeout_type: str,
-        timeout_duration_ms: int,
+        timeout_duration: timedelta,
     ) -> TimeoutFailure:
         """Create a timeout failure for a workflow."""
         failure = cls(
             message=f"Workflow {workflow_type} timed out ({timeout_type})",
             source=f"workflow:{workflow_type}",
             timeout_type=timeout_type,
-            timeout_duration_ms=timeout_duration_ms,
+            timeout_duration=duration("timeout_duration", timeout_duration),
         )
         failure.retryable = False
         return failure.with_details(workflow_id=workflow_id, workflow_type=workflow_type)

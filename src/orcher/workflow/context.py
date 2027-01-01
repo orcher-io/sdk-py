@@ -855,18 +855,13 @@ class WorkflowContext:
 
         # Same precedence for the limits: this call, then what @task declared,
         # then the default (300s for the timeout, none for the heartbeat).
-        # Metadata carries plain seconds; the arguments carry timedeltas.
         effective_timeout = timeout
         if effective_timeout is None and task_metadata is not None:
-            declared = getattr(task_metadata, "timeout", None)
-            if declared is not None:
-                effective_timeout = timedelta(seconds=declared)
+            effective_timeout = getattr(task_metadata, "timeout", None)
 
         effective_heartbeat_timeout = heartbeat_timeout
         if effective_heartbeat_timeout is None and task_metadata is not None:
-            declared_hb = getattr(task_metadata, "heartbeat_timeout", None)
-            if declared_hb is not None:
-                effective_heartbeat_timeout = timedelta(seconds=declared_hb)
+            effective_heartbeat_timeout = getattr(task_metadata, "heartbeat_timeout", None)
 
         effective_priority = priority
         if effective_priority is None and task_metadata is not None:

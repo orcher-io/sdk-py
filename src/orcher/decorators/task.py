@@ -5,8 +5,10 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, TypeVar, get_type_hints
 
+from orcher._duration import optional_duration
 from orcher._internal.priority import check_priority
 from orcher.decorators.registry import GlobalRegistry, HandlerType, TaskMetadata
 
@@ -23,8 +25,8 @@ def task(
     name: str,
     retry_policy: RetryPolicy | None = None,
     retry: int | None = None,
-    timeout: float | None = None,
-    heartbeat_timeout: float | None = None,
+    timeout: timedelta | None = None,
+    heartbeat_timeout: timedelta | None = None,
     priority: int | None = None,
 ) -> Callable[[F], F]:
     """Define a task function or task method.
@@ -45,8 +47,8 @@ def task(
             the task gets three attempts.
         retry: Shorthand for ``retry_policy=RetryPolicy(max_attempts=retry)``. Ignored
             when ``retry_policy`` is given.
-        timeout: Optional task execution timeout in seconds.
-        heartbeat_timeout: Optional heartbeat timeout in seconds.
+        timeout: Optional task execution timeout, a ``timedelta``.
+        heartbeat_timeout: Optional heartbeat timeout, a ``timedelta``.
         priority: Optional dispatch priority among the queue's waiting tasks;
             higher starts first. Without one the task goes out at 0. A retry
             keeps its task's priority.
@@ -61,7 +63,7 @@ def task(
     Example:
         >>> from orcher import task, TaskContext
         >>>
-        >>> @task(name="charge-card", timeout=30.0)
+        >>> @task(name="charge-card", timeout=timedelta(seconds=30))
         ... async def charge_card(ctx: TaskContext, amount: int, token: str) -> dict:
         ...     # Can make external API calls, database writes, etc.
         ...     result = await payment_gateway.charge(amount, token)
@@ -89,6 +91,9 @@ def task(
     check_retry_policy(retry_policy)
     if priority is not None:
         check_priority(priority)
+
+    timeout = optional_duration("timeout", timeout)
+    heartbeat_timeout = optional_duration("heartbeat_timeout", heartbeat_timeout)
 
     def decorator(fn: F) -> F:
         if not callable(fn):

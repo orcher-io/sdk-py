@@ -238,9 +238,9 @@ class WorkflowExecutionConfig:
     """Workflow execution configuration."""
 
     task_queue: str
-    execution_timeout_seconds: int | None = None
-    run_timeout_seconds: int | None = None
-    default_task_timeout_seconds: int | None = None
+    execution_timeout: timedelta | None = None
+    run_timeout: timedelta | None = None
+    task_timeout: timedelta | None = None
     retry_policy: RetryPolicy | None = None
     cron_schedule: str = ""
 
@@ -288,7 +288,7 @@ class WorkflowExecutionInfo:
     status: WorkflowStatus
     start_time: datetime | None
     close_time: datetime | None
-    execution_duration_seconds: int | None
+    execution_duration: timedelta | None
     journal_length: int
     parent_execution: ParentExecutionInfo | None
     labels: dict[str, str]

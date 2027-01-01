@@ -3,7 +3,7 @@
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Optional, Protocol, runtime_checkable
 
 __all__ = [
@@ -103,7 +103,7 @@ class ExecutionInfo:
     error: Exception | None = None
 
     # Set only for exit callbacks.
-    duration_ms: float | None = None
+    duration: timedelta | None = None
 
     success: bool = True
 

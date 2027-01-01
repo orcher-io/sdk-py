@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from orcher._duration import duration
+
 
 @dataclass(order=True)
 class PendingTimer:
@@ -38,8 +40,8 @@ class TimeController:
         >>> timer_id = controller.create_timer(5000, lambda: print("Timer fired!"))
         >>>
         >>> # Advance time
-        >>> await controller.advance(3000)  # Timer hasn't fired yet
-        >>> await controller.advance(3000)  # Timer fires!
+        >>> await controller.advance(timedelta(seconds=3))  # Timer hasn't fired yet
+        >>> await controller.advance(timedelta(seconds=3))  # Timer fires!
     """
 
     def __init__(self, initial_time: datetime | None = None) -> None:
@@ -74,19 +76,19 @@ class TimeController:
         """
         self._current_time = time
 
-    async def advance(self, ms: int) -> None:
+    async def advance(self, by: timedelta) -> None:
         """
-        Advance time by specified milliseconds.
+        Advance time by ``by``.
 
         Fires all timers that expire during the advancement.
 
         Args:
-            ms: Milliseconds to advance
+            by: How far to advance, a ``timedelta``
 
         Example:
-            >>> await controller.advance(5000)  # Advance 5 seconds
+            >>> await controller.advance(timedelta(seconds=5))
         """
-        target_time = self._current_time + timedelta(milliseconds=ms)
+        target_time = self._current_time + duration("by", by)
         await self._advance_to(target_time)
 
     async def advance_to(self, target_time: datetime) -> None:
@@ -127,26 +129,26 @@ class TimeController:
 
     def create_timer(
         self,
-        duration_ms: int,
+        after: timedelta,
         callback: Callable[[], None],
     ) -> str:
         """
         Create a timer that fires after specified duration.
 
         Args:
-            duration_ms: Duration in milliseconds
+            after: How long until it fires, a ``timedelta``
             callback: Function to call when timer fires
 
         Returns:
             Timer ID for cancellation
 
         Example:
-            >>> timer_id = controller.create_timer(5000, lambda: print("Done!"))
+            >>> timer_id = controller.create_timer(timedelta(seconds=5), lambda: print("Done!"))
         """
         self._timer_counter += 1
         timer_id = f"timer-{self._timer_counter}"
 
-        fire_at = self._current_time + timedelta(milliseconds=duration_ms)
+        fire_at = self._current_time + duration("after", after)
         timer = PendingTimer(
             fire_at=fire_at,
             timer_id=timer_id,
@@ -255,12 +257,11 @@ class TimeController:
         self._timers.clear()
         self._timer_counter = 0
 
-    def elapsed_ms(self) -> float:
+    def elapsed(self) -> timedelta:
         """
-        Get elapsed time since initialization in milliseconds.
+        Get the time elapsed since initialization.
 
         Returns:
-            Elapsed time in milliseconds
+            Elapsed time, a ``timedelta``
         """
-        delta = self._current_time - self._initial_time
-        return delta.total_seconds() * 1000
+        return self._current_time - self._initial_time

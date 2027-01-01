@@ -102,9 +102,9 @@ async def test_timers_are_traced_with_their_ids() -> None:
     await env.execute_workflow(timers, None, started("timers-1"))
     trace = env.get_execution_trace("timers-1")
     assert trace is not None
-    assert [(t.timer_id, t.duration_ms, t.fired) for t in trace.timers] == [
-        ("timer-1", 1000, True),
-        ("reminder", 2000, True),
+    assert [(t.timer_id, t.duration, t.fired) for t in trace.timers] == [
+        ("timer-1", timedelta(seconds=1), True),
+        ("reminder", timedelta(seconds=2), True),
     ]
 
 
@@ -161,9 +161,9 @@ async def test_a_timed_wait_times_out_when_time_passes_its_deadline() -> None:
 
     env = TestWorkflowEnvironment()
     running = await env.start_workflow(timed_wait, None, started("timed-1"))
-    await env.advance_time(30 * 60 * 1000)
+    await env.advance_time(timedelta(minutes=30))
     assert not running.done()
-    await env.advance_time(31 * 60 * 1000)
+    await env.advance_time(timedelta(minutes=31))
     assert await running == "timed out"
 
 
@@ -177,7 +177,7 @@ async def test_a_timed_wait_answers_an_event_before_its_deadline() -> None:
     await env.send_event("timed-2", "approved", "yes")
     assert await running == "yes"
     # The deadline was cancelled with the wait.
-    await env.advance_time(2 * 60 * 60 * 1000)
+    await env.advance_time(timedelta(hours=2))
 
 
 async def test_a_workflow_sends_an_event_to_another() -> None:
