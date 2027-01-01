@@ -13,6 +13,7 @@ from datetime import timedelta
 from typing import Any
 
 from orcher._duration import optional_duration
+from orcher._log_text import log_text
 from orcher._proto import client_pb2
 from orcher.stream import DEFAULT_STREAM, StreamReader
 
@@ -155,7 +156,7 @@ class ActorInvocationClient:
         # Without a native bridge the call cannot reach the server.
         logger.warning(
             f"Native bridge not available for actor invocation: "
-            f"{self._actor_name}.{operation}(key={self._key})"
+            f"{log_text(self._actor_name)}.{log_text(operation)}(key={log_text(self._key)})"
         )
         return None
 
@@ -188,9 +189,9 @@ class ActorInvocationClient:
         if not sending.cancelled() and sending.exception() is not None:
             logger.warning(
                 "Actor send failed: %s(key=%s): %s",
-                self._actor_name,
-                self._key,
-                sending.exception(),
+                log_text(self._actor_name),
+                log_text(self._key),
+                log_text(sending.exception()),
             )
 
 

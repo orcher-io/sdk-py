@@ -28,6 +28,8 @@ import weakref
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
+from orcher._log_text import log_text
+
 logger = logging.getLogger(__name__)
 
 
@@ -347,8 +349,9 @@ class HeldRun:
             # Retrieved, so asyncio does not log it as never retrieved.
             returned = self.task.exception() is None
             if returned and suspended:
+                workflow_id = log_text(self.ctx.info.workflow_id)
                 logger.warning(
-                    f"Workflow {self.ctx.info.workflow_id} returned while a step it started "
+                    f"Workflow {workflow_id} returned while a step it started "
                     f"is still waiting ({reason}). The run waits for the step and the "
                     "returned value is ignored. Catch `Exception`, not everything, around "
                     "a step, and await every step the workflow starts."

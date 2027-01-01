@@ -64,6 +64,7 @@ from orcher.encryption import native_payload_seal
 
 if TYPE_CHECKING:
     from orcher.worker.builder import WorkerBuilder
+from orcher._log_text import log_text
 from orcher.errors import ErrorCode, OrcherError, RateLimitedError, WorkflowSuspendedError
 from orcher.interceptors.base import (
     ExecutionInfo,
@@ -1065,10 +1066,10 @@ class Worker:
             if not failure_logged(e):
                 logger.warning(
                     "Task failed: %s (task_id=%s, attempt=%d) error=%s",
-                    request.get("task_type", ""),
-                    task_id,
+                    log_text(request.get("task_type", "")),
+                    log_text(task_id),
                     _task_attempt(request),
-                    e,
+                    log_text(e),
                 )
                 logger.debug("Traceback of task %s", task_id, exc_info=True)
             self._stats.errors += 1
@@ -1340,7 +1341,7 @@ class Worker:
                 # work is already scheduled, so the run waits for it instead
                 # of completing over it.
                 logger.warning(
-                    f"Workflow {workflow_id} returned while a step it started is still "
+                    f"Workflow {log_text(workflow_id)} returned while a step it started is still "
                     f"waiting ({ctx._wait_requested}). The run waits for the step and the "
                     "returned value is ignored. Catch `Exception`, not everything, around "
                     "a step, and await every step the workflow starts."
@@ -1408,7 +1409,7 @@ class Worker:
                 # not override work already scheduled; a real failure is
                 # raised again once the step is done.
                 logger.warning(
-                    f"Workflow {workflow_id} raised {type(e).__name__} while a step it "
+                    f"Workflow {log_text(workflow_id)} raised {type(e).__name__} while a step it "
                     f"started is still waiting ({ctx._wait_requested}). The step's work is "
                     "already scheduled, so the run waits for it and the error is not reported."
                 )
@@ -1429,7 +1430,7 @@ class Worker:
             if told_and_not_caught:
                 # The cancellation the workflow was told of, not caught: it ends
                 # as cancelled, with whatever cleanup it issued before giving up.
-                logger.info(f"Workflow {workflow_id} ended as cancelled")
+                logger.info(f"Workflow {log_text(workflow_id)} ended as cancelled")
                 await ctx._closures_settled()
                 exec_info.duration = datetime.now() - start_time
                 await self._workflow_interceptor_chain.notify_exit(ictx, exec_info)
@@ -1445,7 +1446,7 @@ class Worker:
                     query_responses=query_responses,
                     update_results=update_results,
                 )
-            logger.exception(f"Workflow execution failed: {e}")
+            logger.exception(f"Workflow execution failed: {log_text(e)}")
             details = traceback.format_exc()
             # The activation fails and none of its commands is sent; they go
             # with the failure, for the kernel to check against history.
@@ -1527,7 +1528,7 @@ class Worker:
                     },
                 })
             except Exception as e:
-                logger.warning(f"Query handler '{query_type}' failed: {e}")
+                logger.warning(f"Query handler '{log_text(query_type)}' failed: {log_text(e)}")
                 query_responses.append({
                     "query_id": query_id,
                     "result": {
@@ -1582,7 +1583,7 @@ class Worker:
                     },
                 })
             except Exception as e:
-                logger.warning(f"Update handler '{update_name}' failed: {e}")
+                logger.warning(f"Update handler '{log_text(update_name)}' failed: {log_text(e)}")
                 update_results.append({
                     "update_id": update_id,
                     "result": {
@@ -1784,7 +1785,7 @@ class Worker:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            logger.exception(f"Actor operation failed: {e}")
+            logger.exception(f"Actor operation failed: {log_text(e)}")
             self._stats.errors += 1
 
             try:
