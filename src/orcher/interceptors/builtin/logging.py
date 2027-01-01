@@ -5,6 +5,7 @@ import logging
 import time
 from typing import Any
 
+from orcher._log_text import log_text
 from orcher.errors import ErrorCode
 from orcher.errors.workflow import _RestartingFreshError
 from orcher.interceptors.base import (
@@ -47,8 +48,8 @@ def _truncate(value: Any, max_length: int) -> str:
     """Stringify a value for logging, truncated to ``max_length`` characters."""
     s = str(value)
     if len(s) > max_length:
-        return s[:max_length] + "..."
-    return s
+        s = s[:max_length] + "..."
+    return log_text(s)
 
 
 class WorkflowLoggingInterceptor(WorkflowInterceptor):
@@ -68,8 +69,8 @@ class WorkflowLoggingInterceptor(WorkflowInterceptor):
         next_fn: NextFn,
     ) -> Any:
         logger = self._config.logger
-        workflow_type = context.workflow_type
-        ids = f"(id={context.workflow_id}, run={context.run_id})"
+        workflow_type = log_text(context.workflow_type)
+        ids = f"(id={log_text(context.workflow_id)}, run={log_text(context.run_id)})"
 
         # A run is started once: an activation that runs it again from its
         # history writes no start line.
@@ -97,7 +98,7 @@ class WorkflowLoggingInterceptor(WorkflowInterceptor):
                 )
             else:
                 logger.error(
-                    f"Workflow failed: {workflow_type} {ids} error={e}"
+                    f"Workflow failed: {workflow_type} {ids} error={log_text(e)}"
                     f"{self._duration(context, start_time)}"
                 )
             raise
@@ -136,8 +137,8 @@ class TaskLoggingInterceptor(TaskInterceptor):
         next_fn: NextFn,
     ) -> Any:
         logger = self._config.logger
-        task_name = context.task_name or "unknown"
-        workflow_id = context.workflow_id
+        task_name = log_text(context.task_name or "unknown")
+        workflow_id = log_text(context.workflow_id)
 
         input_str = ""
         if self._config.log_input:
@@ -165,8 +166,9 @@ class TaskLoggingInterceptor(TaskInterceptor):
             duration_str = ""
             if self._config.log_duration:
                 duration_str = f" duration={duration:.3f}s"
+            error = log_text(e)
             logger.error(
-                f"Task failed: {task_name} (workflow={workflow_id}) error={e}{duration_str}"
+                f"Task failed: {task_name} (workflow={workflow_id}) error={error}{duration_str}"
             )
             _mark_logged(e)
             raise
@@ -180,10 +182,9 @@ class TaskLoggingInterceptor(TaskInterceptor):
     ) -> None:
         """Log retry attempts."""
         logger = self._config.logger
-        task_name = context.task_name or "unknown"
-        logger.warning(
-            f"Task retry: {task_name} (attempt {attempt}/{max_attempts}) error={info.error}"
-        )
+        task_name = log_text(context.task_name or "unknown")
+        error = log_text(info.error)
+        logger.warning(f"Task retry: {task_name} (attempt {attempt}/{max_attempts}) error={error}")
 
 
 class LoggingInterceptor:

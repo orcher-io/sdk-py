@@ -61,6 +61,26 @@ def test_core_lines_reach_the_orcher_core_logger(caplog: pytest.LogCaptureFixtur
     assert record.target == "orcher_sdk_core::worker"  # type: ignore[attr-defined]
 
 
+def test_line_breaks_in_a_core_line_are_escapes(caplog: pytest.LogCaptureFixture) -> None:
+    class _StopError(Exception):
+        pass
+
+    calls = iter([(2, "orcher_sdk_core::worker", "a task attempt failed error=no\nERROR forged")])
+
+    class _Once:
+        def _next_core_log(self, timeout: float) -> tuple[int, str, str]:
+            try:
+                return next(calls)
+            except StopIteration:
+                raise _StopError from None
+
+    with caplog.at_level(logging.WARNING, logger=sdk_logging.CORE_LOGGER_NAME):
+        sdk_logging._write_core_logs(_Once(), logging.getLogger(sdk_logging.CORE_LOGGER_NAME))
+
+    [record] = [r for r in caplog.records if r.name == sdk_logging.CORE_LOGGER_NAME]
+    assert record.getMessage() == "a task attempt failed error=no\\nERROR forged"
+
+
 def test_a_logger_that_raises_loses_only_its_line(caplog: pytest.LogCaptureFixture) -> None:
     class _StopError(Exception):
         pass
