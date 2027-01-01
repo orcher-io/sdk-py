@@ -17,6 +17,33 @@ To find what your code still uses, run its tests with
 
 ## Unreleased
 
+With engine 0.9.0 and later, a workflow id starts only once. This
+comes with the engine, not with this SDK: a start that sets no
+`id_reuse_policy` and uses an id an earlier run carried is refused with a
+`WorkflowError` whose code is `WORKFLOW_ALREADY_EXISTS`, naming the earlier run,
+however that run ended. Before, a closed id started again and ran the whole
+workflow a second time. To go on with the earlier run, take a handle on the
+id. To run an id again, say so on the start:
+`id_reuse_policy=WorkflowIdReusePolicy.ALLOW_DUPLICATE`, or
+`ALLOW_DUPLICATE_FAILED_ONLY` to start again only if the earlier run did not
+complete, or `TERMINATE_IF_RUNNING` to end an open run and start. Older
+engines know all these policies, so you can set them before you upgrade the
+engine. Starts without a workflow id, schedules and child workflows are not
+affected.
+
+A workflow id used again in `TestWorkflowEnvironment` now follows the start's
+reuse policy, as engine 0.9.0 and later do. A start with no
+`id_reuse_policy` in `TestWorkflowOptions` uses an id only once: starting it
+again raises `WorkflowError` with `WORKFLOW_ALREADY_EXISTS`, however the first
+run ended. Before, the environment started it again and replaced its trace, so
+a test could pass for a program the engine refuses. To run an id again, say so
+as you would to the engine:
+`TestWorkflowOptions(workflow_id="order-1", id_reuse_policy=WorkflowIdReusePolicy.ALLOW_DUPLICATE)`.
+`ALLOW_DUPLICATE_FAILED_ONLY` starts it again only if the run did not complete.
+A running id is refused under every policy, `TERMINATE_IF_RUNNING` included,
+because the environment cannot end a running workflow. Starts without a
+`workflow_id` get a new id each time and are not affected.
+
 A client or worker given no server URL, namespace or API key reads
 `ORCHER_SERVER_URL`, `ORCHER_NAMESPACE` and `ORCHER_API_KEY`, before falling
 back to `http://localhost:50051`, `"default"` and no key, as every Orcher SDK

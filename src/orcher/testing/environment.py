@@ -34,7 +34,7 @@ from orcher.testing.types import (
     WorkflowEvent,
     WorkflowQuery,
 )
-from orcher.types import WorkflowExecution
+from orcher.types import WorkflowExecution, WorkflowIdReusePolicy
 from orcher.workflow.child import ChildWorkflowHandle
 from orcher.workflow.child_call import (
     ChildWorkflowCall,
@@ -165,6 +165,7 @@ class TestWorkflowEnvironment:
         """
         options = options or TestWorkflowOptions()
         workflow_id = options.workflow_id or f"test-{uuid.uuid4().hex[:8]}"
+        _refuse_reuse(self._traces.get(workflow_id), options.id_reuse_policy)
         return await self._run(workflow_class, input_data, workflow_id, options)
 
     async def _run(
@@ -1406,3 +1407,41 @@ class _TestSession:
     @property
     def session_queue(self) -> str:
         return self._info.session_queue
+
+
+# The states in which an execution has closed without completing.
+_CLOSED_UNCOMPLETED = frozenset(
+    {ExecutionStatus.FAILED, ExecutionStatus.CANCELLED, ExecutionStatus.TIMED_OUT}
+)
+
+
+def _refuse_reuse(earlier: ExecutionTrace | None, policy: WorkflowIdReusePolicy | None) -> None:
+    """Raise the engine's refusal if a start under ``policy`` may not use the
+    id of ``earlier``, the last execution that carried it here. As an engine
+    does, a start with no policy uses an id only once."""
+    if earlier is None:
+        return
+    if policy is not None:
+        policy = WorkflowIdReusePolicy(policy)
+    if earlier.status in (ExecutionStatus.PENDING, ExecutionStatus.RUNNING):
+        if policy is WorkflowIdReusePolicy.TERMINATE_IF_RUNNING:
+            problem = "it is running, and the test environment cannot end a running execution"
+        else:
+            problem = "it is running"
+    elif policy in (
+        WorkflowIdReusePolicy.ALLOW_DUPLICATE,
+        WorkflowIdReusePolicy.TERMINATE_IF_RUNNING,
+    ) or (
+        policy is WorkflowIdReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY
+        and earlier.status in _CLOSED_UNCOMPLETED
+    ):
+        return
+    else:
+        problem = (
+            "it has already run, and the start's id_reuse_policy does not allow running it again"
+        )
+    raise WorkflowError(
+        ErrorCode.WORKFLOW_ALREADY_EXISTS,
+        f"Workflow already exists: {earlier.workflow_id} ({problem})",
+        workflow_id=earlier.workflow_id,
+    )
