@@ -9,6 +9,8 @@ import logging
 import sys
 import threading
 
+from orcher._log_text import log_text
+
 __all__ = [
     "get_logger",
     "configure_logging",
@@ -124,6 +126,9 @@ def _write_core_logs(native: object, core: logging.Logger) -> None:
             continue
         level, target, text = line
         try:
-            core.log(_PYTHON_LEVELS.get(level, logging.DEBUG), text, extra={"target": target})
+            # A line can hold a program's error text or an id, written as it is.
+            core.log(
+                _PYTHON_LEVELS.get(level, logging.DEBUG), log_text(text), extra={"target": target}
+            )
         except Exception:  # noqa: BLE001 - a logger that raises loses its line, not the others
             continue
