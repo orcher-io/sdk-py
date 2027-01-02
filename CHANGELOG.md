@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.8.0](https://github.com/orcher-io/sdk-py/compare/v0.7.0...v0.8.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **testing:** follow the workflow id reuse policy in the test environment ([#184](https://github.com/orcher-io/sdk-py/issues/184))
+* take every duration as a timedelta ([#183](https://github.com/orcher-io/sdk-py/issues/183))
+* **client:** read the server URL, namespace and API key from the environment ([#182](https://github.com/orcher-io/sdk-py/issues/182))
+* take a retry policy only as a RetryPolicy ([#175](https://github.com/orcher-io/sdk-py/issues/175))
+* **interceptors:** count, time, log and trace each workflow run once, as in Go ([#173](https://github.com/orcher-io/sdk-py/issues/173))
+* **workflow:** remove the session options nothing reads ([#167](https://github.com/orcher-io/sdk-py/issues/167))
+
+### Features
+
+* **client:** name an update's id with update_id ([#185](https://github.com/orcher-io/sdk-py/issues/185)) ([dff6269](https://github.com/orcher-io/sdk-py/commit/dff6269f207c056c30603518b9e42302ec3cd7e3))
+* **client:** read reset, pending and unknown run statuses, on sdk-core 0.29.0 ([#165](https://github.com/orcher-io/sdk-py/issues/165)) ([cb97d90](https://github.com/orcher-io/sdk-py/commit/cb97d906c0fd8c5d0f29b4800920487fba252826))
+* **client:** read the server URL, namespace and API key from the environment ([#182](https://github.com/orcher-io/sdk-py/issues/182)) ([b3f4b77](https://github.com/orcher-io/sdk-py/commit/b3f4b77a68e39aa499a165b266b3983a705bdb59))
+* **interceptors:** count, time, log and trace each workflow run once, as in Go ([#173](https://github.com/orcher-io/sdk-py/issues/173)) ([9fb4138](https://github.com/orcher-io/sdk-py/commit/9fb4138269c4d1941e67e295a201a9a902489a6a))
+* **logging:** send the core's log lines to Python's logging ([#178](https://github.com/orcher-io/sdk-py/issues/178)) ([839fb98](https://github.com/orcher-io/sdk-py/commit/839fb9838c1499723f058357f31ac50e235b4255))
+* take a retry policy only as a RetryPolicy ([#175](https://github.com/orcher-io/sdk-py/issues/175)) ([e6e3c97](https://github.com/orcher-io/sdk-py/commit/e6e3c9701b00274c79606d274249dc9adb6af78a))
+* take every duration as a timedelta ([#183](https://github.com/orcher-io/sdk-py/issues/183)) ([e0092ed](https://github.com/orcher-io/sdk-py/commit/e0092ed939b6455dea562565c3cee9fa1dd4aea3))
+* **testing:** follow the workflow id reuse policy in the test environment ([#184](https://github.com/orcher-io/sdk-py/issues/184)) ([9f7e4b1](https://github.com/orcher-io/sdk-py/commit/9f7e4b1c82b042c794aadd1f0631238bf966ec33))
+* **workflow:** remove the session options nothing reads ([#167](https://github.com/orcher-io/sdk-py/issues/167)) ([80f2bd3](https://github.com/orcher-io/sdk-py/commit/80f2bd36ee01e5b8b6d39733bb720c2619c368e3))
+
+
+### Bug Fixes
+
+* apply namespace retention and keep task results on graceful stop, on sdk-core 0.29.1 ([#169](https://github.com/orcher-io/sdk-py/issues/169)) ([a11ef87](https://github.com/orcher-io/sdk-py/commit/a11ef87d49ab1d87a90d8b562ecc0064294833a7))
+* **deps:** move to sdk-core 0.30.0 ([#174](https://github.com/orcher-io/sdk-py/issues/174)) ([9ec4a7a](https://github.com/orcher-io/sdk-py/commit/9ec4a7a51c789f2a1606d3318849d752270d51bc))
+* **deps:** move to sdk-core 0.30.1 ([#180](https://github.com/orcher-io/sdk-py/issues/180)) ([7b8c9ba](https://github.com/orcher-io/sdk-py/commit/7b8c9ba920a65794a195ef28920999a48cc85d37))
+* give each event a workflow sends its own number ([#171](https://github.com/orcher-io/sdk-py/issues/171)) ([746eb9c](https://github.com/orcher-io/sdk-py/commit/746eb9c40a1f67b0107a92e12e668760637c71f5))
+* move to sdk-core 0.29.2 and run the shared contract scenarios in CI ([#170](https://github.com/orcher-io/sdk-py/issues/170)) ([1e874de](https://github.com/orcher-io/sdk-py/commit/1e874de619c1e5d4debb7fdd2d99f05d9681d6b3))
+* **testing:** accept [@workflow](https://github.com/workflow) functions in start_workflow and execute_workflow types ([#166](https://github.com/orcher-io/sdk-py/issues/166)) ([113b1fc](https://github.com/orcher-io/sdk-py/commit/113b1fc866dd1777561bc5aef9901106bdbc1686))
+* **worker:** log a failed task attempt as one line ([#181](https://github.com/orcher-io/sdk-py/issues/181)) ([464c953](https://github.com/orcher-io/sdk-py/commit/464c953e526fa151f0e3c7e0f48ed93cfa9d1f57))
+* **worker:** no false warning when a run completes ([#162](https://github.com/orcher-io/sdk-py/issues/162)) ([9fb59c7](https://github.com/orcher-io/sdk-py/commit/9fb59c7b7c2d4361c235856aa6f87c2da7bf96b8))
+* **worker:** write control characters in logged values as escapes ([#186](https://github.com/orcher-io/sdk-py/issues/186)) ([f1e0f33](https://github.com/orcher-io/sdk-py/commit/f1e0f337d7fd03184985d48fc1d747221de05a1e))
+
+
+### Performance
+
+* **worker:** wake only the branch whose outcome is handed ([#179](https://github.com/orcher-io/sdk-py/issues/179)) ([cd3790a](https://github.com/orcher-io/sdk-py/commit/cd3790ae85226e61102a9de63a3489792c43a00e))
+
+
+### Documentation
+
+* **client:** say that engine 0.9.0 answers a repeated update id with its first answer ([#187](https://github.com/orcher-io/sdk-py/issues/187)) ([e488c14](https://github.com/orcher-io/sdk-py/commit/e488c1422d9dad57a34db3d828ec1affa418b9d4))
+
 ## [0.7.0](https://github.com/orcher-io/sdk-py/compare/v0.6.0...v0.7.0) (2026-12-26)
 
 
